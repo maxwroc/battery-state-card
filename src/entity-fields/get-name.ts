@@ -10,21 +10,16 @@ import { computeEntityName } from "./entity-name";
  * @returns Battery name
  */
 export const getName = (config: IBatteryEntityConfig, accessor: EntityDataAccessor): string => {
-    if (config.name) {
-        // A structured name is resolved from the registry. Unlike a string it is
-        // not a rich-string template, so it must not go through the processor -
-        // that would walk the object and hand back something unusable.
-        if (typeof config.name !== "string") {
-            return computeEntityName(accessor.hass, accessor.state, config.name) || config.entity;
-        }
-
+    // An explicit string name is final: processed as a template, never renamed.
+    if (config.name && typeof config.name === "string") {
         const proc = new RichStringProcessor(accessor);
         return proc.process(config.name);
     }
 
-    // Resolve the entity's own name from its registry context rather than
-    // reading friendly_name, so it matches what the built-in cards show.
-    let name = computeEntityName(accessor.hass, accessor.state, undefined);
+    // A structured name (or none) is resolved from the entity's registry context
+    // rather than read from friendly_name, so it matches what the built-in cards
+    // show. It is not a rich-string template, so it skips the processor.
+    let name = computeEntityName(accessor.hass, accessor.state, config.name || undefined);
 
     // when we have failed to get the name we just return entity id
     if (!name) {

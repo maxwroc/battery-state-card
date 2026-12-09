@@ -15,6 +15,7 @@ const entitiesGlobalProps: (keyof IBatteryEntityConfig)[] = [
     "default_state_formatting",
     "extend_entity_data",
     "icon",
+    "name",
     "non_battery_entity",
     "respect_visibility_setting",
     "round",

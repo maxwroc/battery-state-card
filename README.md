@@ -98,6 +98,7 @@ colors: {}
 | bulk_rename | list([Convert](#convert)) \| [BulkRename](#bulk-rename) |  | v1.3.0 | Rename rules applied for all entities ([example](#entity-filtering-and-bulk-renaming))
 | theme | string |  | v3.3.0 | Name of the theme to apply (must be installed in Home Assistant). ([example](#using-themes))
 | default_config_base | boolean | `true` | v4.1.0 | Whether to use default config values (sort, collapse, colors, etc.) as a base for the card configuration. When set to `false` only user-specified settings are used. Useful when entities are managed externally (e.g. via auto-entities card).
+| name | [KString](#keyword-string-kstring) \| list |  | v4.4.0 | Name override. At the top level it applies to every entity without its own `name`, including ones added by filters - most useful as a [structured name](#structured-names). A plain string gives every entity the same name unless it is a template.
 
 +[common options](#common-options) (if specified they will be applied to all entities)
 
@@ -137,9 +138,9 @@ These options can be specified both per-entity and at the top level (affecting a
 
 ### Structured names
 
-*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity'"'"'s friendly name.*
+*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity's friendly name.*
 
-Home Assistant composes an entity'"'"'s display name out of its registry context
+Home Assistant composes an entity's display name out of its registry context
 (entity, device, area, floor) rather than one `friendly_name` string. From 2026.4
 the card uses that composed name as its default, which means a lot of what
 [`bulk_rename`](#bulk-rename) was needed for - stripping the repeated device or
