@@ -442,6 +442,24 @@ tap_action:
 | rules | list([Convert](#convert)) |  | v3.1.0 | Rename rules applied for all entities
 | capitalize_first | bool | `true` | v3.1.0 | Whether to capitalize first letter ([example](#entity-filtering-and-bulk-renaming))
 
+If all you want is to get rid of the repeated "Battery" in every row, you don't need
+`bulk_rename` - name the entities after their device instead. Set at the card level,
+it applies to every entity without its own `name`, including ones added by filters:
+
+```yaml
+type: custom:battery-state-card
+filter:
+  include:
+    - name: attributes.device_class
+      value: battery
+name:
+  - type: device
+```
+
+An entity that has no device resolves to an empty name and is shown by its entity id,
+so give such entities their own `name` or use `[{type: device}, {type: entity}]`
+together with `bulk_rename` instead.
+
 ### Charging-state object
 
 Note: All of these values are optional but at least `entity_id` or `state` or `attribute` is required.
