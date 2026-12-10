@@ -404,3 +404,50 @@ it("Dedup: user-specified battery_plus entity is respected by filter", async () 
     expect(card.itemsCount).to.equal(1);
     expect(card.item(0).stateText).to.equal("80 %");
 });
+it("Card-level structured name is applied to filtered entities", async () => {
+
+    const hass = new HomeAssistantMock<BatteryStateCard>();
+    (<any>hass.hass).config = { version: "2026.4.0" };
+    hass.mockFunc(<any>"formatEntityName", (stateObj: any, name: any) =>
+        Array.isArray(name)
+            ? `${stateObj.attributes.friendly_name} ${name.map((n: any) => n.type).join("+")}`
+            : "Battery");
+    hass.addEntity("Kitchen button battery level", "90");
+    hass.addEntity("Hall button battery level", "50");
+
+    const cardElem = hass.addCard("battery-state-card", {
+        title: "Header",
+        filter: {
+            include: [{ name: "entity_id", value: "*_battery_level" }],
+            exclude: []
+        },
+        entities: [],
+        sort: "name",
+        name: [{ type: "device" }, { type: "entity" }],
+        bulk_rename: [{ from: " battery level device+entity", to: "" }],
+    });
+
+    await cardElem.cardUpdated;
+
+    const card = new CardElements(cardElem);
+
+    expect(card.items.map(i => i.nameText)).to.deep.equal(["Hall button", "Kitchen button"]);
+});
+
+it("Entity-level name overrides card-level name", async () => {
+
+    const hass = new HomeAssistantMock<BatteryStateCard>();
+    const sensor = hass.addEntity("Kitchen button battery level", "90");
+
+    const cardElem = hass.addCard("battery-state-card", {
+        title: "Header",
+        entities: [{ entity: sensor.entity_id, name: "Own name" }],
+        name: "Card name",
+    });
+
+    await cardElem.cardUpdated;
+
+    const card = new CardElements(cardElem);
+
+    expect(card.item(0).nameText).to.equal("Own name");
+});

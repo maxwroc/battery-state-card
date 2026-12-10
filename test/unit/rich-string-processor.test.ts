@@ -39,6 +39,19 @@ describe("RichStringProcessor", () => {
     });
 
     test.each([
+        ["{floor.name} | {area.name}", "Ground Floor | Kitchen"],
+        ["[{floor.name}]", "[]", false], // area without floor
+    ])("replaces floor placeholders", (text: string, expectedResult: string, hasFloor = true) => {
+        const hassMock = new HomeAssistantMock<BatteryStateEntity>(true);
+        const entity = hassMock.addEntity("Kitchen sensor", "50", {}, "sensor");
+        entity.setProperty("area", { area_id: "kitchen", name: "Kitchen", picture: null, aliases: [], icon: null, floor_id: hasFloor ? "ground_floor" : null });
+        hassMock.hass.floors = { ground_floor: { floor_id: "ground_floor", name: "Ground Floor", level: 0, icon: null } };
+        const proc = new RichStringProcessor(hassMock.createAccessor(entity.entity_id));
+
+        expect(proc.process(text)).toBe(expectedResult);
+    });
+
+    test.each([
         ["Rounded value {state|round()}", "Rounded value 21"], // rounding func - no param
         ["Rounded value {state|round(1)}", "Rounded value 20.6"], // rounding func - with param
     ])("round function", (text: string, expectedResult: string) => {
@@ -127,6 +140,13 @@ describe("RichStringProcessor", () => {
         ["{state|lessthan()|greaterthan(7,100)|between(1,8,50)}", "1", "50"],
         ["{state|lessthan(2,0)|greaterthan(7,100)|between()}", "5", "5"],
         ["{state|lessthan(2,0)|greaterthan()|between(1,8,50)}", "70", "70"],
+        // optional else value
+        ["{state|greaterthan(7,high,low)}", "8", "high"],
+        ["{state|greaterthan(7,high,low)}", "5", "low"],
+        ["{state|lessthan(7,low,high)}", "8", "high"],
+        ["{state|between(5,10,mid,out)}", "7", "mid"],
+        ["{state|between(5,10,mid,out)}", "11", "out"],
+        ["{state|between(5,10,mid,out,extra)}", "7", "7"],
     ])("greater, lessthan, between functions", (text: string, state:string, expectedResult: string) => {
         const hassMock = new HomeAssistantMock<BatteryStateEntity>(true);
         const motionEntity = hassMock.addEntity("Bedroom motion", state, {}, "sensor");
@@ -171,6 +191,9 @@ describe("RichStringProcessor", () => {
         ["{state|equals(64,ok)}", "64", "ok"],
         ["{state|equals(65,err)}", "64", "64"],
         ["Not enough params {state|equals(64)}", "64", "Not enough params 64"],
+        ["{state|equals(64,ok,err)}", "64", "ok"],
+        ["{state|equals(64,ok,err)}", "65", "err"],
+        ["{state|equals(64,ok,err,extra)}", "64", "64"],
     ])("equals function", (text: string, state:string, expectedResult: string) => {
         const hassMock = new HomeAssistantMock<BatteryStateEntity>(true);
         const motionEntity = hassMock.addEntity("Bedroom motion", state, {}, "sensor");

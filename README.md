@@ -98,6 +98,7 @@ colors: {}
 | bulk_rename | list([Convert](#convert)) \| [BulkRename](#bulk-rename) |  | v1.3.0 | Rename rules applied for all entities ([example](#entity-filtering-and-bulk-renaming))
 | theme | string |  | v3.3.0 | Name of the theme to apply (must be installed in Home Assistant). ([example](#using-themes))
 | default_config_base | boolean | `true` | v4.1.0 | Whether to use default config values (sort, collapse, colors, etc.) as a base for the card configuration. When set to `false` only user-specified settings are used. Useful when entities are managed externally (e.g. via auto-entities card).
+| name | [KString](#keyword-string-kstring) \| list |  | v4.4.0 | Name override. At the top level it applies to every entity without its own `name`, including ones added by filters - most useful as a [structured name](#structured-names). A plain string gives every entity the same name unless it is a template.
 
 +[common options](#common-options) (if specified they will be applied to all entities)
 
@@ -137,9 +138,9 @@ These options can be specified both per-entity and at the top level (affecting a
 
 ### Structured names
 
-*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity'"'"'s friendly name.*
+*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity's friendly name.*
 
-Home Assistant composes an entity'"'"'s display name out of its registry context
+Home Assistant composes an entity's display name out of its registry context
 (entity, device, area, floor) rather than one `friendly_name` string. From 2026.4
 the card uses that composed name as its default, which means a lot of what
 [`bulk_rename`](#bulk-rename) was needed for - stripping the repeated device or
@@ -184,12 +185,12 @@ Keywords support simple functions to convert the values
 | round(\[number\]) | `"{state\|round(2)}"` | Rounds the value to number of fractional digits. E.g. if state is 20.617 the output will be 20.62.
 | replace(\[old_string\],\[new_string\]) | `"{attributes.friendly_name\|replace(Battery level,)}"` | Simple replace. E.g. if name contains "Battery level" string then it will be removed
 | multiply(\[number\]) | `"{state\|multiply(10)}"` | Multiplies the value by given number
-| greaterthan(\[threshold_number\],\[result_value\]) | `"{state\|greaterthan(10,100)}"` | Changes the value to a given one when the threshold is met. In the given example the value will be replaced to 100 when the current value is greater than 10
-| lessthan(\[threshold_number\],\[result_value\]) | `"{state\|lessthan(10,0)}"` | Changes the value to a given one when the threshold is met. In the given example the value will be replaced to 0 when the current value is less than 10
-| between(\[lower_threshold_number\],[upper_threshold_number\],\[result_value\]) | `"{state\|between(2,6,30)}"` | Changes the value to a given one when the value is between two given numbers (inclusive). In the given example the value will be replaced to 30 when the current value is between 2 and 6 (including 2 and 6)
+| greaterthan(\[threshold_number\],\[result_value\],\[else_value\]) | `"{state\|greaterthan(10,100)}"` | Changes the value to a given one when the threshold is met. In the given example the value will be replaced to 100 when the current value is greater than 10. Optional `else_value` (v4.4.0) is used when the threshold is not met, e.g. `greaterthan(10,high,low)`
+| lessthan(\[threshold_number\],\[result_value\],\[else_value\]) | `"{state\|lessthan(10,0)}"` | Changes the value to a given one when the threshold is met. In the given example the value will be replaced to 0 when the current value is less than 10. Optional `else_value` (v4.4.0) is used when the threshold is not met
+| between(\[lower_threshold_number\],[upper_threshold_number\],\[result_value\],\[else_value\]) | `"{state\|between(2,6,30)}"` | Changes the value to a given one when the value is between two given numbers (inclusive). In the given example the value will be replaced to 30 when the current value is between 2 and 6 (including 2 and 6). Optional `else_value` (v4.4.0) is used when the value is outside the range
 | thresholds(\[number1\],\[number2\],...) | `"{state\|thresholds(22,89,200,450)}"` | Converts the value to percentage based on given thresholds. In the given example values will be converted in the following way 20=>0, 30=>25, 99=>50, 250=>75, 555=>100
 | abs() | `"{state\|abs()}"` | Produces the absolute value
-| equals(\[value\],\[result_value\]) | `"{state\|equals(on,1)}"` | Changes the value conditionally - whenever the initial value is equal the given one
+| equals(\[value\],\[result_value\],\[else_value\]) | `"{state\|equals(on,1)}"` | Changes the value conditionally - whenever the initial value is equal the given one. Optional `else_value` (v4.4.0) is used when it is not equal, e.g. `"{attributes.connection\|equals(wifi,mdi:wifi,mdi:ethernet)}"`. Note: an else value replaces the value, so functions chained after it see the else value
 | reltime() | `"Changed: {last_changed\|reltime()}"` | Converts date to relative time e.g. "1 minute ago"
 
 You can execute functions one after another. For example if you have the value "Battery level: 26.543234%" and you want to extract and round the number then you can do the following: `"{attribute.battery_level|replace(Battery level:,)|replace(%,)|round()} %"` and the end result will be "27"
@@ -440,6 +441,24 @@ tap_action:
 |:-----|:-----|:-----|:-----|:-----|
 | rules | list([Convert](#convert)) |  | v3.1.0 | Rename rules applied for all entities
 | capitalize_first | bool | `true` | v3.1.0 | Whether to capitalize first letter ([example](#entity-filtering-and-bulk-renaming))
+
+If all you want is to get rid of the repeated "Battery" in every row, you don't need
+`bulk_rename` - name the entities after their device instead. Set at the card level,
+it applies to every entity without its own `name`, including ones added by filters:
+
+```yaml
+type: custom:battery-state-card
+filter:
+  include:
+    - name: attributes.device_class
+      value: battery
+name:
+  - type: device
+```
+
+An entity that has no device resolves to an empty name and is shown by its entity id,
+so give such entities their own `name` or use `[{type: device}, {type: entity}]`
+together with `bulk_rename` instead.
 
 ### Charging-state object
 
@@ -1415,6 +1434,8 @@ After clicking on show/hide you will see the entity data which is available for 
 </details>
 
 When you look at the entity data you can for example figure out what you can display using KString e.g. `Area: {area.name}, Device: {device.name_by_user}`
+
+The floor of the entity's area is available under `floor` (not shown in the debug output above), e.g. `{floor.name} | {area.name}`. It can be used in KStrings, filters and grouping (`by: "floor.name"`).
 
 ## Development
 <details>

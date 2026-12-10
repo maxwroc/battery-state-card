@@ -160,4 +160,27 @@ describe("Get name", () => {
 
         expect(result).toBe("Name");
     })
+
+    test("applies bulk_rename to a structured name", () => {
+        const hassMock = new HomeAssistantMock(true);
+        const entity = hassMock.addEntity("My entity", "45", { friendly_name: "unused" });
+        withEntityNameSupport(hassMock);
+
+        let result = getName(
+            { entity: "my_entity", name: [{ type: "device" }, { type: "entity" }], bulk_rename: { from: "+entity", to: "" } },
+            hassMock.createAccessor(entity.entity_id));
+
+        expect(result).toBe("[device]");
+    })
+
+    test("does not apply bulk_rename to a string name", () => {
+        const hassMock = new HomeAssistantMock(true);
+        const entity = hassMock.addEntity("My entity", "45", { friendly_name: "unused" });
+
+        let result = getName(
+            { entity: "my_entity", name: "kitchen Battery", bulk_rename: { from: " Battery", to: "" } },
+            hassMock.createAccessor(entity.entity_id));
+
+        expect(result).toBe("kitchen Battery");
+    })
 });
