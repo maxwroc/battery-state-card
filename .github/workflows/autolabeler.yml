@@ -1,20 +1,21 @@
 name: Autolabeler
 
 on:
-  pull_request_target:
+  # pull_request_target is blocked by GitHub's default policy for public repos (enforced 2026-12-02)
+  pull_request:
     types: [opened, reopened, synchronize, edited]
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
   autolabel:
+    # Fork and Dependabot PRs get a read-only token on pull_request, so labeling would fail there
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    permissions:
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: release-drafter/release-drafter/autolabeler@v7
         with:
           config-name: release-config.yml
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
