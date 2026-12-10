@@ -98,6 +98,7 @@ colors: {}
 | bulk_rename | list([Convert](#convert)) \| [BulkRename](#bulk-rename) |  | v1.3.0 | Rename rules applied for all entities ([example](#entity-filtering-and-bulk-renaming))
 | theme | string |  | v3.3.0 | Name of the theme to apply (must be installed in Home Assistant). ([example](#using-themes))
 | default_config_base | boolean | `true` | v4.1.0 | Whether to use default config values (sort, collapse, colors, etc.) as a base for the card configuration. When set to `false` only user-specified settings are used. Useful when entities are managed externally (e.g. via auto-entities card).
+| name | [KString](#keyword-string-kstring) \| list |  | v4.4.0 | Name override. At the top level it applies to every entity without its own `name`, including ones added by filters - most useful as a [structured name](#structured-names). A plain string gives every entity the same name unless it is a template.
 
 +[common options](#common-options) (if specified they will be applied to all entities)
 
@@ -137,9 +138,9 @@ These options can be specified both per-entity and at the top level (affecting a
 
 ### Structured names
 
-*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity'"'"'s friendly name.*
+*Requires Home Assistant 2026.4 or later. On earlier versions a structured `name` falls back to the entity's friendly name.*
 
-Home Assistant composes an entity'"'"'s display name out of its registry context
+Home Assistant composes an entity's display name out of its registry context
 (entity, device, area, floor) rather than one `friendly_name` string. From 2026.4
 the card uses that composed name as its default, which means a lot of what
 [`bulk_rename`](#bulk-rename) was needed for - stripping the repeated device or
@@ -440,6 +441,24 @@ tap_action:
 |:-----|:-----|:-----|:-----|:-----|
 | rules | list([Convert](#convert)) |  | v3.1.0 | Rename rules applied for all entities
 | capitalize_first | bool | `true` | v3.1.0 | Whether to capitalize first letter ([example](#entity-filtering-and-bulk-renaming))
+
+If all you want is to get rid of the repeated "Battery" in every row, you don't need
+`bulk_rename` - name the entities after their device instead. Set at the card level,
+it applies to every entity without its own `name`, including ones added by filters:
+
+```yaml
+type: custom:battery-state-card
+filter:
+  include:
+    - name: attributes.device_class
+      value: battery
+name:
+  - type: device
+```
+
+An entity that has no device resolves to an empty name and is shown by its entity id,
+so give such entities their own `name` or use `[{type: device}, {type: entity}]`
+together with `bulk_rename` instead.
 
 ### Charging-state object
 
