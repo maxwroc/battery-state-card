@@ -337,6 +337,11 @@ interface IBatteryCardConfig {
     theme?: string;
 
     /**
+     * Message shown when there are no entities to display (instead of hiding the card)
+     */
+    empty_message?: string;
+
+    /**
      * Whether to use default config values for settings not specified by the user
      */
     default_config_base?: boolean;

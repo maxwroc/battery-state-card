@@ -43,6 +43,7 @@ ${model.dynamicStyles ? html`<style>${model.dynamicStyles}</style>` : ""}
     <div class="card-content">
         ${model.list.map(id => batteryWrapper(model.batteries[id]))}
         ${model.groups.map(g => collapsableWrapper(g, model.batteries))}
+        ${model.list.length == 0 && model.groups.length == 0 ? html`<div class="empty-message">${model.emptyMessage}</div>` : ""}
     </div>
 </ha-card>
 `;
