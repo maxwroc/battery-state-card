@@ -1435,6 +1435,8 @@ After clicking on show/hide you will see the entity data which is available for 
 
 When you look at the entity data you can for example figure out what you can display using KString e.g. `Area: {area.name}, Device: {device.name_by_user}`
 
+The floor of the entity's area is available under `floor` (not shown in the debug output above), e.g. `{floor.name} | {area.name}`. It can be used in KStrings, filters and grouping (`by: "floor.name"`).
+
 ## Development
 <details>
   <summary>Click to expand</summary>

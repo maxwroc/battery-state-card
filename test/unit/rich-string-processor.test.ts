@@ -39,6 +39,19 @@ describe("RichStringProcessor", () => {
     });
 
     test.each([
+        ["{floor.name} | {area.name}", "Ground Floor | Kitchen"],
+        ["[{floor.name}]", "[]", false], // area without floor
+    ])("replaces floor placeholders", (text: string, expectedResult: string, hasFloor = true) => {
+        const hassMock = new HomeAssistantMock<BatteryStateEntity>(true);
+        const entity = hassMock.addEntity("Kitchen sensor", "50", {}, "sensor");
+        entity.setProperty("area", { area_id: "kitchen", name: "Kitchen", picture: null, aliases: [], icon: null, floor_id: hasFloor ? "ground_floor" : null });
+        hassMock.hass.floors = { ground_floor: { floor_id: "ground_floor", name: "Ground Floor", level: 0, icon: null } };
+        const proc = new RichStringProcessor(hassMock.createAccessor(entity.entity_id));
+
+        expect(proc.process(text)).toBe(expectedResult);
+    });
+
+    test.each([
         ["Rounded value {state|round()}", "Rounded value 21"], // rounding func - no param
         ["Rounded value {state|round(1)}", "Rounded value 20.6"], // rounding func - with param
     ])("round function", (text: string, expectedResult: string) => {

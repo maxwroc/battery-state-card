@@ -7,6 +7,7 @@ export interface HomeAssistantExt extends Omit<HomeAssistant, 'themes'> {
   entities: { [id: string]: EntityRegistryEntry };
   devices: { [id: string]: DeviceRegistryEntry };
   areas: { [id: string]: AreaRegistryEntry };
+  floors?: { [id: string]: FloorRegistryEntry };
 
   themes: ThemesExt;
 
@@ -84,5 +85,13 @@ export interface AreaRegistryEntry {
   name: string;
   picture: string | null;
   aliases: string[];
+  icon: string | null;
+  floor_id?: string | null;
+}
+
+export interface FloorRegistryEntry {
+  floor_id: string;
+  name: string;
+  level: number | null;
   icon: string | null;
 }
