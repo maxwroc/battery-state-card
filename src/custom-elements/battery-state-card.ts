@@ -23,6 +23,12 @@ export class BatteryStateCard extends LovelaceCard<IBatteryStateCardConfig> {
     public header: string | undefined;
 
     /**
+     * Message shown instead of hiding the card when there is nothing to show
+     */
+    @property({attribute: false})
+    public emptyMessage: string | undefined;
+
+    /**
      * Dynamic styles from theme and custom style config
      */
     @property({attribute: false})
@@ -102,6 +108,7 @@ export class BatteryStateCard extends LovelaceCard<IBatteryStateCardConfig> {
         }
 
         this.header = this.config.title;
+        this.emptyMessage = this.config.empty_message;
 
         // Apply theme styles to host element via style attribute
         const themeStyles = getThemeStyles(<any>this.hass, this.config.theme);
@@ -130,7 +137,8 @@ export class BatteryStateCard extends LovelaceCard<IBatteryStateCardConfig> {
     }
 
     internalRender(): TemplateResult<1> {
-        if (this.list.length == 0 && this.groups.length == 0) {
+        // with empty_message set the card stays visible (showing the message) once batteries are resolved
+        if (this.list.length == 0 && this.groups.length == 0 && !(this.emptyMessage && this.batteriesResolved)) {
             // if there are no entities to show we don't want to render anything
             this.style.display = "none";
             // hiding the container only after the first update to avoid layout shifts while loading

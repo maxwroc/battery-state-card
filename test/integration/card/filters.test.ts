@@ -131,6 +131,50 @@ it("Non-empty card stays visible without visibility events", async () => {
     expect(visibilityEvents).to.deep.equal([]);
 });
 
+it("Empty card with empty_message shows the message instead of hiding", async () => {
+
+    const hass = new HomeAssistantMock<BatteryStateCard>();
+    const sensor = hass.addEntity("Bedroom motion battery level", "90");
+
+    const cardElem = hass.addCard("battery-state-card", {
+        title: "Header",
+        empty_message: "No low batteries",
+        filter: {
+            exclude: [
+                {
+                    name: "state",
+                    value: 40,
+                    operator: ">"
+                }
+            ]
+        },
+        entities: [sensor.entity_id]
+    });
+
+    const visibilityEvents: boolean[] = [];
+    cardElem.addEventListener("card-visibility-changed", e => visibilityEvents.push((<CustomEvent>e).detail.value));
+
+    await cardElem.cardUpdated;
+    await cardElem.updateComplete;
+
+    const card = new CardElements(cardElem);
+    const emptyMessage = () => cardElem.shadowRoot!.querySelector(".card-content .empty-message")?.textContent?.trim();
+
+    expect(card.itemsCount).to.equal(0);
+    expect(card.header).to.equal("Header");
+    expect(emptyMessage()).to.equal("No low batteries");
+    expect(cardElem.hidden).to.equal(false);
+    expect(visibilityEvents).to.deep.equal([]);
+
+    sensor.setState("30");
+
+    await cardElem.cardUpdated;
+    await cardElem.updateComplete;
+
+    expect(card.itemsCount).to.equal(1);
+    expect(emptyMessage()).to.be.undefined;
+});
+
 const hiddenStateTests = [
     [false, undefined, 1],
     [true, undefined, 0],
