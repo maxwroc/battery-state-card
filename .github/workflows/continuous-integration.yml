@@ -11,7 +11,7 @@ on:
 
 jobs:
   continuous_integration:
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout files
         uses: actions/checkout@v7

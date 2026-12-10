@@ -30,7 +30,7 @@ on:
 jobs:
   validate_release:
     if: "!contains(github.event.head_commit.message, 'dependabot/')"
-    runs-on: macOS-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout files
         uses: actions/checkout@v7
