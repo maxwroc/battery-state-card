@@ -41,6 +41,7 @@ const validEntityDomains = [
  * - entity.*    → hass.entities[entityId]
  * - device.*    → hass.devices[deviceId]
  * - area.*      → hass.areas[areaId] (chain: entity → device → area)
+ * - floor.*     → hass.floors[floorId] (chain: area → floor)
  * - computed.*  → computed data store (state, charging, battery_notes)
  * - *           → hass.states[entityId] (fallback: attributes, state, etc.)
  */
@@ -73,6 +74,12 @@ export class EntityDataAccessor {
     get area() {
         const id = this.entity?.area_id || this.device?.area_id;
         return id ? this.hass.areas?.[id] : undefined;
+    }
+
+    /** Floor registry entry (resolved via area.floor_id) */
+    get floor() {
+        const id = this.area?.floor_id;
+        return id ? this.hass.floors?.[id] : undefined;
     }
 
     /** Computed/derived data (state, charging, battery_notes) */
@@ -110,6 +117,9 @@ export class EntityDataAccessor {
         if (path.startsWith("area.")) {
             return this.area ? getValueFromObject(this.area, path.substring(5)) : undefined;
         }
+        if (path.startsWith("floor.")) {
+            return this.floor ? getValueFromObject(this.floor, path.substring(6)) : undefined;
+        }
         if (path.startsWith("computed.")) {
             return getValueFromObject(this._computed, path.substring(9));
         }
@@ -130,6 +140,7 @@ export class EntityDataAccessor {
             entity: this.entity,
             device: this.device,
             area: this.area,
+            floor: this.floor,
             computed: this._computed,
         }, null, 2);
     }
