@@ -95,28 +95,28 @@ const availableProcessors: IMap<IProcessorCtor> = {
     },
     "greaterthan": (params) => {
         const chunks = params.split(",");
-        if (chunks.length != 2) {
-            log("[KString]greaterthan function requires two parameters");
+        if (chunks.length != 2 && chunks.length != 3) {
+            log("[KString]greaterthan function requires two or three parameters");
             return val => val;
         }
 
         const compareTo = Number(chunks[0]);
-        return val =>  Number(val) > compareTo ? chunks[1] : val;
+        return val =>  Number(val) > compareTo ? chunks[1] : chunks[2] ?? val;
     },
     "lessthan": (params) => {
         const chunks = params.split(",");
-        if (chunks.length != 2) {
-            log("[KString]lessthan function requires two parameters");
+        if (chunks.length != 2 && chunks.length != 3) {
+            log("[KString]lessthan function requires two or three parameters");
             return val => val;
         }
 
         const compareTo = Number(chunks[0]);
-        return val =>  Number(val) < compareTo ? chunks[1] : val;
+        return val =>  Number(val) < compareTo ? chunks[1] : chunks[2] ?? val;
     },
     "between": (params) => {
         const chunks = params.split(",");
-        if (chunks.length != 3) {
-            log("[KString]between function requires three parameters");
+        if (chunks.length != 3 && chunks.length != 4) {
+            log("[KString]between function requires three or four parameters");
             return val => val;
         }
 
@@ -124,7 +124,7 @@ const availableProcessors: IMap<IProcessorCtor> = {
         const compareGreater = Number(chunks[1]);
         return val => {
             const numericVal = Number(val);
-            return compareLower <= numericVal && compareGreater >= numericVal ? chunks[2] : val;
+            return compareLower <= numericVal && compareGreater >= numericVal ? chunks[2] : chunks[3] ?? val;
         }
     },
     "thresholds": (params) => {
@@ -146,12 +146,12 @@ const availableProcessors: IMap<IProcessorCtor> = {
         val => Math.abs(Number(val)).toString(),
     "equals": (params) => {
         const chunks = params.split(",");
-        if (chunks.length != 2) {
-            log("[KString]equals function requires two parameters");
+        if (chunks.length != 2 && chunks.length != 3) {
+            log("[KString]equals function requires two or three parameters");
             return val => val;
         }
 
-        return val =>  val == chunks[0] ? chunks[1] : val;
+        return val =>  val == chunks[0] ? chunks[1] : chunks[2] ?? val;
     },
     "add": (params) => {
         if (params === "") {
