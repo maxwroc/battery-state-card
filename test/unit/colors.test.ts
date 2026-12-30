@@ -1,4 +1,4 @@
-import { getColorForBatteryLevel } from "../../src/colors"
+import { getColorForBatteryLevel, getColorForSecondaryInfo } from "../../src/colors"
 
 describe("Colors", () => {
 
@@ -280,4 +280,76 @@ describe("Colors", () => {
 
         expect(result).toBe("red");
     })
+
+    test.each([
+        ["unavailable", undefined, "blue"],
+        ["unknown", undefined, "inherit"],
+        ["15", 15, "red"],
+        ["80", 80, "green"],
+    ])("color for state (%s)", (state: string, batteryLevel: number | undefined, expectedColor: string) => {
+        const colors: IColorSettings = { steps: [{ value: "unavailable", color: "blue" }, { value: 20, color: "red" }, { value: 100, color: "green" }] };
+
+        expect(getColorForBatteryLevel({ entity: "", colors }, batteryLevel, false, state)).toBe(expectedColor);
+    })
+
+    test("only state colors, default steps for levels", () => {
+        const colors: IColorSettings = { steps: [{ value: "unavailable", color: "blue" }] };
+
+        expect(getColorForBatteryLevel({ entity: "", colors }, 10, false, "10")).toBe("var(--label-badge-red)");
+    })
+
+    test("state color together with gradient", () => {
+        const colors: IColorSettings = { steps: [{ value: "unavailable", color: "blue" }, "#ff0000", "#00ff00"], gradient: true };
+
+        expect(getColorForBatteryLevel({ entity: "", colors }, undefined, false, "unavailable")).toBe("blue");
+        expect(getColorForBatteryLevel({ entity: "", colors }, 100, false, "100")).toBe("#00ff00");
+    })
+
+    test("empty steps still disable colors", () => {
+        expect(getColorForBatteryLevel({ entity: "", colors: { steps: [] } }, 10, false, "10")).toBe("inherit");
+    })
 })
+
+describe("Secondary info colors", () => {
+    const steps = [{ value: "5d", color: "inherit" }, { value: "10d", color: "yellow" }, { color: "red" }];
+    const info = (days: number) => `Seen <rt>${new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()}</rt>`;
+
+    test.each([
+        [1, undefined],
+        [6, "yellow"],
+        [11, "red"],
+    ])("%s days", (days: number, expectedColor: string | undefined) => {
+        expect(getColorForSecondaryInfo({ steps }, info(days))).toBe(expectedColor);
+    });
+
+    test("last color is used for everything older", () => {
+        expect(getColorForSecondaryInfo({ steps: steps.slice(0, 2) }, info(11))).toBe("yellow");
+    });
+
+    test("any number of steps", () => {
+        const many = Array.from({ length: 12 }, (_, i) => ({ value: `${i + 1}d`, color: `color-${i + 1}` }));
+        expect(getColorForSecondaryInfo({ steps: many }, info(6.5))).toBe("color-7");
+        expect(getColorForSecondaryInfo({ steps: many }, info(11.5))).toBe("color-12");
+    });
+
+    test("gradient", () => {
+        const colors: IColorSettings = { steps: [{ value: "2d", color: "#000000" }, { value: "4d", color: "#ffffff" }], gradient: true };
+        expect(getColorForSecondaryInfo(colors, info(1))).toBe("#000000");
+        expect(getColorForSecondaryInfo(colors, info(3))).toMatch(/^#(7f|80)(7f|80)(7f|80)$/);
+        expect(getColorForSecondaryInfo(colors, info(5))).toBe("#ffffff");
+    });
+
+    test.each([["Kitchen"], [""], [null]])("no time in the text (%s)", text => {
+        expect(getColorForSecondaryInfo({ steps }, text)).toBeUndefined();
+    });
+
+    test("invalid step is skipped", () => {
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+        expect(getColorForSecondaryInfo({ steps: [{ value: "soon", color: "blue" }, { color: "red" }] }, info(1))).toBe("red");
+        warn.mockRestore();
+    });
+
+    test("no config", () => {
+        expect(getColorForSecondaryInfo(undefined, info(1))).toBeUndefined();
+    });
+});

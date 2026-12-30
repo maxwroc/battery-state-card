@@ -41,8 +41,8 @@ const replaceTags = (text: string | undefined, hass?: HomeAssistantExt): Templat
     return result;
 }
 
-export const secondaryInfo = (text?: string, hass?: HomeAssistantExt) => text && html`
-<div class="secondary">${replaceTags(text, hass)}</div>
+export const secondaryInfo = (text?: string, hass?: HomeAssistantExt, color?: string) => text && html`
+<div class="secondary" style="${color ? `color: ${color}` : ""}">${replaceTags(text, hass)}</div>
 `;
 
 export const icon = (icon: string | undefined, iconColor: string | undefined) =>  icon && html`
@@ -75,7 +75,7 @@ ${model.dynamicStyles ? html`<style>${model.dynamicStyles}</style>` : ""}
 ${customOrDefaultIcon(model)}
 <div class="name truncate">
     ${model.name}
-    ${secondaryInfo(model.secondaryInfo, model.hass)}
+    ${secondaryInfo(model.secondaryInfo, model.hass, model.secondaryInfoColor)}
 </div>
 <div class="state">
     ${replaceTags(model.state, model.hass)}${unit(model.unit)}

@@ -20,6 +20,7 @@ const entitiesGlobalProps: (keyof IBatteryEntityConfig)[] = [
     "respect_visibility_setting",
     "round",
     "secondary_info",
+    "secondary_info_colors",
     "state_map",
     "tap_action",
     "value_override",

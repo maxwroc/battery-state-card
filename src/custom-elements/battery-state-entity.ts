@@ -6,7 +6,7 @@ import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
 import entityStyles from "./battery-state-entity.css";
 import { handleAction } from "../handle-action";
-import { getColorForBatteryLevel } from "../colors";
+import { getColorForBatteryLevel, getColorForSecondaryInfo } from "../colors";
 import { getSecondaryInfo } from "../entity-fields/get-secondary-info";
 import { getChargingState } from "../entity-fields/charging-state";
 import { getBatteryLevel } from "../entity-fields/battery-level";
@@ -32,6 +32,12 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
      */
     @property({ attribute: false })
     public secondaryInfo: string;
+
+    /**
+     * Secondary information color
+     */
+    @property({ attribute: false })
+    public secondaryInfoColor: string | undefined;
 
     /**
      * Entity state / battery level
@@ -138,8 +144,9 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
         this.name = getName(this.config, this.accessor);
         this.secondaryInfo = getSecondaryInfo(this.config, this.accessor);
+        this.secondaryInfoColor = getColorForSecondaryInfo(this.config.secondary_info_colors, this.secondaryInfo);
         this.icon = getIcon(this.config, level, isCharging, this.accessor);
-        this.iconColor = getColorForBatteryLevel(this.config, level, isCharging);
+        this.iconColor = getColorForBatteryLevel(this.config, level, isCharging, this.accessor.state.state);
         this.dynamicStyles = this.config.style || "";
     }
 

@@ -5,9 +5,9 @@ declare module "*.css";
  */
  interface IColorSteps {
     /**
-     * Value/threshold below which color should be applied
+     * Value/threshold below which color should be applied, entity state (e.g. "unavailable") or age (e.g. "5d")
      */
-    value?: number;
+    value?: number | string;
 
     /**
      * Color to be applied when value is below the threshold
@@ -242,6 +242,11 @@ interface IBatteryEntityConfig {
      * What to display as secondary info
      */
     secondary_info?: string;
+
+    /**
+     * Colors for the secondary info based on the age of the time shown in there
+     */
+    secondary_info_colors?: IColorSettings;
 
     /**
      * Rules for renaming entities/batteries

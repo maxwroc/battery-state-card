@@ -127,6 +127,7 @@ These options can be specified both per-entity and at the top level (affecting a
 | state_map | list([Convert](#convert))|  | v1.1.0 | Collection of value mappings. It is useful if your sensor doesn't produce numeric values. ([example](#non-numeric-state-values))
 | charging_state | [ChargingState](#charging-state-object) |  | v1.1.0 | Configuration for charging indication. ([example](#charging-state-indicators))
 | secondary_info | [KString](#keyword-string-kstring) |  | v3.0.0 | Secondary info text. It can be a custom text with keywords (dynamic values) ([example](#secondary-info))
+| secondary_info_colors | [ColorSettings](#color-settings) |  | vNext | Colors for the secondary info based on the age of the time shown there. The same as `colors` but step values are ages, e.g. `30m`, `12h`, `5d`, `2w` ([example](#secondary-info))
 | round | number |  | v2.1.0 | Rounds the value to number of fractional digits
 | unit | string | `"%"` | v2.1.0 | Override for unit displayed next to the state/level value ([example](#other-use-cases))
 | value_override | [KString](#keyword-string-kstring) |  | v3.0.0 | Allows to override the battery level value. The processed override can be converted with `state_map`. The `multiplier` and `round` settings are ignored
@@ -227,7 +228,7 @@ Note: enabling `gradient` requires at least two colors/steps and all provided co
 
 | Name | Type | Default | Since | Description |
 |:-----|:-----|:-----|:-----|:-----|
-| value | number | **(required)** | v0.9.0 | Threshold value
+| value | number \| string | **(required)** | v0.9.0 | Threshold value. Since vNext it can also be an entity state, e.g. `unavailable` ([example](#colors-for-states))
 | color | string | `inherit` | v0.9.0 | CSS color which will be used for levels below or equal the value field. If not specified the default one is used (default icon/text color for current HA theme)
 
 #### Default colors
@@ -643,6 +644,28 @@ entities:
     name: "Bedroom temp. sensor"
 ```
 
+#### Colors for states
+
+Steps can have an entity state (as seen in HA developer tools) instead of the level. Level steps, or the default ones, are used for the rest.
+
+```yaml
+type: "custom:battery-state-card"
+title: "Color for unavailable batteries"
+colors:
+  steps:
+    - value: unavailable
+      color: "var(--state-unavailable-color)"
+    - value: unknown
+      color: "#7e57c2"
+    - value: 20
+      color: "red"
+    - value: 100
+      color: "green"
+entities:
+  - sensor.bedroom_motion_battery_level
+  - sensor.bathroom_motion_battery_level
+```
+
 #### Disabling colors
 
 When you put empty array in `steps` property you can disable colors.
@@ -986,6 +1009,23 @@ entities:
   - entity: "sensor.jacks_motorola"
     name: "Jack's phone"
     secondary_info: "Motorola" # Static text
+```
+
+Color of the text can depend on how old the time shown there is. Steps work the same way as for the [battery levels](#custom-colors): you can add as many as you need (from the shortest to the longest age), the last color is used for everything older, `inherit` keeps the default text color and `gradient: true` gives a smooth transition (hex colors, age in every step).
+
+```yaml
+type: "custom:battery-state-card"
+secondary_info: "{last_updated}"
+secondary_info_colors:
+  steps:
+    - value: 5d
+      color: inherit
+    - value: 10d
+      color: orange
+    - color: red # everything older
+entities:
+  - sensor.bedroom_motion_battery_level
+  - sensor.bathroom_motion_battery_level
 ```
 
 ### Tap actions

@@ -116,3 +116,18 @@ it("Secondary info date value - renders relative time element", async () => {
 //     expect(relTimeElem.tagName).to.equal("HA-RELATIVE-TIME");
 //     expect((<any>relTimeElem).datetime).to.equal(date);
 // });
+it("Secondary info color based on age", async () => {
+    const hass = new HomeAssistantMock<BatteryStateEntity>();
+    const sensor = hass.addEntity("Motion sensor battery level", "80");
+    sensor.setLastUpdated(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
+    const cardElem = hass.addCard("battery-state-entity", {
+        entity: sensor.entity_id,
+        secondary_info: "{last_updated}",
+        secondary_info_colors: { steps: [{ value: "5d", color: "inherit" }, { value: "10d", color: "orange" }, { color: "red" }] },
+    });
+
+    await cardElem.cardUpdated;
+
+    const entity = new EntityElements(cardElem);
+    expect((<HTMLElement>entity.secondaryInfo).style.color).to.equal("orange");
+});
