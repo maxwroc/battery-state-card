@@ -34,6 +34,22 @@ interface IColorSettings {
 }
 
 /**
+ * Offline devices settings
+ */
+interface IOfflineSettings {
+    /**
+     * Time without any report after which device is considered to be offline e.g. "2d".
+     * When not specified only unavailable entities are.
+     */
+    after?: string;
+
+    /**
+     * Icon color
+     */
+    color?: string;
+}
+
+/**
  * Native Home Assistant action configuration
  * https://www.home-assistant.io/dashboards/actions/#tap-action
  */
@@ -242,6 +258,11 @@ interface IBatteryEntityConfig {
      * What to display as secondary info
      */
     secondary_info?: string;
+
+    /**
+     * How to detect and show devices which are offline
+     */
+    offline?: IOfflineSettings;
 
     /**
      * Rules for renaming entities/batteries

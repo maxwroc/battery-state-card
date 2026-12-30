@@ -1,0 +1,249 @@
+import { HomeAssistantExt } from "./type-extensions";
+import { isNumber, log } from "./utils";
+
+const minute = 60 * 1000;
+const day = 24 * 60 * minute;
+
+/**
+ * Entities changed within that time from the HA start may just have their old values restored
+ */
+const startGracePeriod = 3 * minute;
+
+/**
+ * The same value coming back after a gap shorter than this is a restart/reload, not a new report
+ */
+const restoreGap = 5 * minute;
+
+/**
+ * History lookups: a short one first, the long one only for entities without any report in the first one
+ */
+const lookupDays = [1, 30];
+
+/**
+ * How long card should wait for the history before rendering without it
+ */
+const lookupTimeout = 2000;
+
+/**
+ * How long to wait before trying again when history could not be retrieved
+ */
+const retryDelay = minute;
+
+export interface ILastSeen {
+    /**
+     * Time of the last real report. Undefined if there was none in the available history
+     */
+    time?: number;
+
+    /**
+     * Last known (numeric) state of the entity
+     */
+    state?: string;
+}
+
+interface IHistoryState {
+    /** State */
+    s: string;
+    /** Last changed (seconds), missing if it is the same as last updated */
+    lc?: number;
+    /** Last updated (seconds) */
+    lu: number;
+}
+
+type HistoryResult = IMap<IHistoryState[]>;
+
+interface ILookup {
+    hass: HomeAssistantExt;
+    entityId: string;
+    deviceEntities: string[];
+    resolve: (result: ILastSeen) => void;
+    reject: (reason: unknown) => void;
+}
+
+export const isUnavailable = (state: string | undefined) => state === undefined || state === "unavailable" || state === "unknown";
+
+const startTimes = new WeakMap<object, number>();
+
+/**
+ * Gets (approximate) HA start time. All the "last_changed" values are reset then so it is the oldest one.
+ */
+export const getStartTime = (hass: HomeAssistantExt): number => {
+    let result = startTimes.get(hass.states);
+    if (result === undefined) {
+        result = Object.values(hass.states).reduce((min, s) => {
+            const changed = Date.parse(s.last_changed);
+            return changed < min ? changed : min;
+        }, Infinity);
+        startTimes.set(hass.states, result);
+    }
+
+    return result;
+}
+
+/**
+ * Finds last real report and last known level in the entity history
+ * @param history Entity states, oldest first
+ * @param windowStart Start of the history window
+ */
+export const processHistory = (history: IHistoryState[] | undefined, windowStart: number): ILastSeen => {
+    const result: ILastSeen = {};
+    let lastState: string | undefined;
+    let unavailableSince: number | undefined;
+
+    (history || []).forEach(entry => {
+        const time = Math.round((entry.lc || entry.lu) * 1000);
+
+        if (isUnavailable(entry.s)) {
+            unavailableSince = unavailableSince ?? time;
+            return;
+        }
+
+        const isRestored = entry.s === lastState
+            && unavailableSince !== undefined
+            && time - unavailableSince < restoreGap;
+
+        // the first entry is the state at the start of the window, it's not known when it was reported
+        if (time > windowStart + 1000 && !isRestored) {
+            result.time = time;
+        }
+
+        if (isNumber(entry.s)) {
+            result.state = entry.s;
+        }
+
+        lastState = entry.s;
+        unavailableSince = undefined;
+    });
+
+    return result;
+}
+
+const max = (a: number | undefined, b: number | undefined) =>
+    a === undefined ? b : b === undefined ? a : Math.max(a, b);
+
+const fetchHistory = async (hass: HomeAssistantExt, entityIds: string[], days: number): Promise<[HistoryResult, number]> => {
+    const now = Date.now();
+    const start = now - days * day;
+    const history = await hass.callWS<HistoryResult>({
+        type: "history/history_during_period",
+        start_time: new Date(start).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: entityIds,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+    });
+
+    return [history, start];
+}
+
+let queue: ILookup[] = [];
+
+/**
+ * Runs all the queued lookups with a single request (two if there are entities silent for longer time)
+ */
+const processQueue = async () => {
+    let pending = queue.map(lookup => ({ ...lookup, result: <ILastSeen>{} }));
+    queue = [];
+
+    try {
+        for (const days of lookupDays) {
+            const ids = new Set<string>();
+            pending.forEach(p => [p.entityId, ...p.deviceEntities].forEach(id => ids.add(id)));
+            const [history, start] = await fetchHistory(pending[0].hass, Array.from(ids), days);
+
+            pending.forEach(p => {
+                const own = processHistory(history[p.entityId], start);
+                p.result.state = own.state ?? p.result.state;
+                p.result.time = p.deviceEntities
+                    .map(id => processHistory(history[id], start).time)
+                    .reduce(max, own.time);
+            });
+
+            const isDone = (p: ILookup & { result: ILastSeen }) => p.result.time !== undefined && p.result.state !== undefined;
+            pending.filter(isDone).forEach(p => p.resolve(p.result));
+            pending = pending.filter(p => !isDone(p));
+
+            if (pending.length == 0) {
+                return;
+            }
+        }
+
+        pending.forEach(p => p.resolve(p.result));
+    }
+    catch (e) {
+        pending.forEach(p => p.reject(e));
+    }
+}
+
+const queueLookup = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[]) =>
+    new Promise<ILastSeen>((resolve, reject) => {
+        if (queue.length == 0) {
+            setTimeout(processQueue, 0);
+        }
+        queue.push({ hass, entityId, deviceEntities, resolve, reject });
+    });
+
+/**
+ * Lookup results. Entity gets a new "last_changed" with every HA restart so the entries are valid until then.
+ */
+const lookups = new Map<string, { lastChanged: string, result: Promise<ILastSeen | undefined> }>();
+
+const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[]): Promise<ILastSeen | undefined> => {
+    const lastChanged = hass.states[entityId].last_changed;
+    const cached = lookups.get(entityId);
+    if (cached?.lastChanged === lastChanged) {
+        return cached.result;
+    }
+
+    const result = queueLookup(hass, entityId, deviceEntities).catch(e => {
+        log(`Could not get history: ${e?.message || e}`);
+        setTimeout(() => lookups.delete(entityId), retryDelay);
+        return undefined;
+    });
+
+    lookups.set(entityId, { lastChanged, result });
+
+    return result;
+}
+
+/**
+ * Gets the time when the device really reported something for the last time and the last known state.
+ *
+ * HA resets "last_changed" and "last_updated" when it starts, and some integrations restore old values,
+ * so an entity of a device which is off looks like it has just been updated. In such case (and only then)
+ * the real time is taken from the history. Other entities of the same device are respected as well, as
+ * a battery level can stay the same for months.
+ *
+ * @param hass HomeAssistant object
+ * @param entityId Battery entity
+ * @param siblings Other entities of the same device
+ * @returns Undefined when the data is not available (yet)
+ */
+export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[]): Promise<ILastSeen | undefined> => {
+    const platform = hass.entities?.[entityId]?.platform;
+    const deviceEntities = siblings
+        .map(s => s.entity_id)
+        // other integrations (e.g. helpers attached to the device) or available updates don't tell anything about the device
+        .filter(id => hass.states[id] && hass.entities[id].platform === platform && !id.startsWith("update."));
+
+    const trustedFrom = getStartTime(hass) + startGracePeriod;
+    const liveTime = [entityId, ...deviceEntities]
+        .map(id => hass.states[id])
+        .filter(s => !isUnavailable(s.state))
+        .map(s => Date.parse(s.last_updated))
+        .filter(time => time > trustedFrom)
+        .reduce<number | undefined>(max, undefined);
+
+    const state = hass.states[entityId].state;
+    if (liveTime !== undefined && !isUnavailable(state)) {
+        return { time: liveTime, state };
+    }
+
+    const fromHistory = await Promise.race([
+        lookupHistory(hass, entityId, deviceEntities),
+        new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), lookupTimeout)),
+    ]);
+
+    return fromHistory && { time: max(liveTime, fromHistory.time), state: fromHistory.state };
+}

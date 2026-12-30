@@ -1,6 +1,6 @@
 import { css } from "lit";
 import { property } from "lit/decorators.js"
-import { safeGetConfigObject } from "../utils";
+import { parseRelativeTime, safeGetConfigObject } from "../utils";
 import { batteryHtml, debugOutput } from "./battery-state-entity.views";
 import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
@@ -15,6 +15,12 @@ import { getIcon } from "../entity-fields/get-icon";
 import { EntityRegistryEntry } from "../type-extensions";
 import { RichStringProcessor } from "../rich-string-processor";
 import { EntityDataAccessor, resolveSiblings } from "../entity-data-accessor";
+import { getLastSeen, ILastSeen, isUnavailable } from "../last-seen";
+
+/**
+ * Default icon color for offline devices
+ */
+const defaultOfflineColor = "var(--state-unavailable-color, #9e9e9e)";
 
 /**
  * Battery entity element
@@ -114,12 +120,21 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
             this.showEntity();
         }
 
-        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor);
+        let lastSeen: ILastSeen | undefined;
+        if (this.config.offline || this.config.secondary_info?.includes("last_seen")) {
+            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings);
+            this.accessor.setComputed("last_seen", this.getLastSeenText(lastSeen));
+        }
+
+        const isOffline = this.isOffline(lastSeen);
+        this.accessor.setComputed("offline", isOffline);
+
+        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor, isOffline ? lastSeen?.state : undefined);
         this.state = state;
         this.unit = unit;
         this.stateNumeric = level;
 
-        const isCharging = getChargingState(this.config, this.state, this.hass!, siblings);
+        const isCharging = !isOffline && getChargingState(this.config, this.state, this.hass!, siblings);
         const chargingText = this.config.charging_state?.secondary_info_text || "Charging"; // todo: think about i18n
         const processor = new RichStringProcessor(this.accessor);
         this.accessor.setComputed("charging", {
@@ -139,7 +154,9 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         this.name = getName(this.config, this.accessor);
         this.secondaryInfo = getSecondaryInfo(this.config, this.accessor);
         this.icon = getIcon(this.config, level, isCharging, this.accessor);
-        this.iconColor = getColorForBatteryLevel(this.config, level, isCharging);
+        this.iconColor = isOffline
+            ? this.config.offline?.color || defaultOfflineColor
+            : getColorForBatteryLevel(this.config, level, isCharging);
         this.dynamicStyles = this.config.style || "";
     }
 
@@ -174,6 +191,39 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         }
 
         this.isHidden = false;
+    }
+
+    /**
+     * Time of the last report, "unknown" when there wasn't any in the history
+     */
+    private getLastSeenText(lastSeen: ILastSeen | undefined): string | undefined {
+        if (!lastSeen) {
+            return undefined;
+        }
+
+        return lastSeen.time === undefined
+            ? this.hass?.localize("state.default.unknown") || "Unknown"
+            : new Date(lastSeen.time).toISOString();
+    }
+
+    /**
+     * Whether the device should be presented as offline
+     */
+    private isOffline(lastSeen: ILastSeen | undefined): boolean {
+        if (!this.config.offline) {
+            return false;
+        }
+
+        if (isUnavailable(this.accessor.state.state)) {
+            return true;
+        }
+
+        const after = parseRelativeTime(String(this.config.offline.after));
+        if (after === undefined || !lastSeen) {
+            return false;
+        }
+
+        return lastSeen.time === undefined || Date.now() - lastSeen.time > after;
     }
 
     /**

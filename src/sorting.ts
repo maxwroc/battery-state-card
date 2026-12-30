@@ -40,7 +40,10 @@ import { isNumber, log, safeGetConfigArrayOfObjects, toNumber } from "./utils";
                     }
             }
 
-            if (isNumber(valA) || isNumber(valB)) {
+            if (typeof valA == "boolean" || typeof valB == "boolean") {
+                result = Number(!!valA) - Number(!!valB);
+            }
+            else if (isNumber(valA) || isNumber(valB)) {
                 result = compareNumbers(valA, valB);
             }
             else if (valA === undefined) {

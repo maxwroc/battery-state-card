@@ -1,0 +1,82 @@
+import { expect } from '@esm-bundle/chai';
+import { BatteryStateCard } from "../../../src/custom-elements/battery-state-card";
+import { BatteryStateEntity } from "../../../src/custom-elements/battery-state-entity";
+import { CardElements, EntityElements, HomeAssistantMock } from "../../helpers";
+
+const hour = 60 * 60 * 1000;
+const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * hour).toISOString();
+
+/** HA started 1 hour ago, the history has given states */
+const createHass = <T extends BatteryStateEntity | BatteryStateCard>(history: IMap<[string, number][]>) => {
+    const hass = new HomeAssistantMock<T>();
+    hass.addEntity("start", "1", undefined, "sensor").setLastChanged(iso(1));
+    hass.mockFunc("callWS", async () => {
+        const result: IMap<{ s: string, lu: number }[]> = {};
+        Object.keys(history).forEach(id =>
+            result[id] = history[id].map(([s, hoursAgo]) => ({ s, lu: Date.parse(iso(hoursAgo)) / 1000 })));
+        return result;
+    });
+
+    const add = (name: string, state: string, hoursAgo: number) => {
+        const entity = hass.addEntity(name, state, { device_class: "battery" }, "sensor");
+        entity.setLastChanged(iso(hoursAgo));
+        entity.setLastUpdated(iso(hoursAgo));
+        return entity.entity_id;
+    };
+
+    return { hass, add };
+}
+
+const iconColor = (card: BatteryStateEntity) => card.shadowRoot!.querySelector<HTMLElement>("ha-icon")!.getAttribute("style");
+
+it("Unavailable device is shown with the last known level", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({ "sensor.speaker": [["95", 3], ["unavailable", 2]] });
+    const card = hass.addCard("battery-state-entity", {
+        entity: add("speaker", "unavailable", 1),
+        secondary_info: "{last_seen}",
+        offline: { color: "#123456" },
+    });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    const entity = new EntityElements(card);
+    expect(entity.stateText).to.equal("95 %");
+    expect(entity.iconName).to.equal("mdi:battery");
+    expect(entity.secondaryInfo?.querySelector("ha-relative-time")).to.not.equal(null);
+    expect(iconColor(card)).to.contain("#123456");
+});
+
+it("Device without a report for a longer time is offline", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({ "sensor.tablet": [["85", 60]] });
+    const card = hass.addCard("battery-state-entity", {
+        entity: add("tablet", "85", 1),
+        offline: { after: "2d", color: "#123456" },
+    });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    expect(new EntityElements(card).stateText).to.equal("85 %");
+    expect(iconColor(card)).to.contain("#123456");
+});
+
+it("Unavailable device without offline settings", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    const card = hass.addCard("battery-state-entity", { entity: add("other", "unavailable", 1) });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    expect(new EntityElements(card).stateText).to.equal("Unavailable");
+});
+
+it("Offline devices can be sorted to the top", async () => {
+    const { hass, add } = createHass<BatteryStateCard>({ "sensor.off": [["95", 3], ["unavailable", 2]] });
+    const card = hass.addCard("battery-state-card", {
+        entities: [add("low", "10", 0), add("off", "unavailable", 1), add("high", "90", 0)],
+        offline: {},
+        sort: <any>[{ by: "entity.computed.offline", desc: true }, "state"],
+    });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    expect(new CardElements(card).items.map(i => i.nameText)).to.eql(["Off", "Low", "High"]);
+});

@@ -17,6 +17,7 @@ const entitiesGlobalProps: (keyof IBatteryEntityConfig)[] = [
     "icon",
     "name",
     "non_battery_entity",
+    "offline",
     "respect_visibility_setting",
     "round",
     "secondary_info",

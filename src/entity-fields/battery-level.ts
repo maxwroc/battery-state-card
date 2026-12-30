@@ -18,9 +18,11 @@ const formattedStatePattern = /(-?[0-9,.]+)\s?(.*)/;
  * Gets battery level/state
  * @param config Entity config
  * @param hass HomeAssistant state object
+ * @param accessor Entity data
+ * @param lastKnownState State to use instead of the current one (when device is offline)
  * @returns Battery level
  */
-export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistantExt, accessor: EntityDataAccessor | undefined): IBatteryState => {
+export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistantExt, accessor: EntityDataAccessor | undefined, lastKnownState?: string): IBatteryState => {
     const UnknownLevel = hass?.localize("state.default.unknown") || "Unknown";
     let state: string;
     let unit: string | undefined;
@@ -47,7 +49,7 @@ export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistan
         };
     }
 
-    const entityState = accessor.state;
+    const entityState = lastKnownState === undefined ? accessor.state : { ...accessor.state, state: lastKnownState };
     const rawStateValue = entityState.state;
 
     if (config.attribute) {
