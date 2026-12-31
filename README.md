@@ -126,11 +126,11 @@ These options can be specified both per-entity and at the top level (affecting a
 | tap_action | [TapAction](#tap-action) | more-info | v1.1.0 | Action that will be performed when this entity is tapped.
 | state_map | list([Convert](#convert))|  | v1.1.0 | Collection of value mappings. It is useful if your sensor doesn't produce numeric values. ([example](#non-numeric-state-values))
 | charging_state | [ChargingState](#charging-state-object) |  | v1.1.0 | Configuration for charging indication. ([example](#charging-state-indicators))
-| secondary_info | [KString](#keyword-string-kstring) \| [ColorText](#color-text) |  | v3.0.0 | Secondary info text. It can be a custom text with keywords (dynamic values). Since vNext also with a color based on the age of the time shown there ([example](#secondary-info))
+| secondary_info | [KString](#keyword-string-kstring) \| [ColorText](#color-text) |  | v3.0.0 | Secondary info text. It can be a custom text with keywords (dynamic values). Since v4.5.0 also with a color based on the age of the time shown there ([example](#secondary-info))
 | round | number |  | v2.1.0 | Rounds the value to number of fractional digits
 | unit | string | `"%"` | v2.1.0 | Override for unit displayed next to the state/level value ([example](#other-use-cases))
 | value_override | [KString](#keyword-string-kstring) |  | v3.0.0 | Allows to override the battery level value. The processed override can be converted with `state_map`. The `multiplier` and `round` settings are ignored
-| offline | [Offline](#offline-object) |  | vNext | How to detect and show devices which are offline ([example](#last-seen-and-offline-devices))
+| offline | [Offline](#offline-object) |  | v4.5.0 | How to detect and show devices which are offline ([example](#last-seen-and-offline-devices))
 | non_battery_entity | boolean | `false` | v3.0.0 | Disables default battery state sources e.g. "battery_level" attribute
 | default_state_formatting | boolean | `true` | v3.1.0 | Can be used to disable default state formatting e.g. entity display precision setting
 | debug | boolean \| string | `false` | v3.2.0 | Whether to show debug output (all available entity data). You can use entity_id if you want to debug specific one.
@@ -229,7 +229,7 @@ Note: enabling `gradient` requires at least two colors/steps and all provided co
 
 | Name | Type | Default | Since | Description |
 |:-----|:-----|:-----|:-----|:-----|
-| value | number \| string | **(required)** | v0.9.0 | Threshold value. Since vNext it can also be an entity state, e.g. `unavailable` ([example](#colors-for-states))
+| value | number \| string | **(required)** | v0.9.0 | Threshold value. Since v4.5.0 it can also be an entity state, e.g. `unavailable` ([example](#colors-for-states))
 | color | string | `inherit` | v0.9.0 | CSS color which will be used for levels below or equal the value field. If not specified the default one is used (default icon/text color for current HA theme)
 
 #### Color text
@@ -238,9 +238,9 @@ Text with a color which depends on how old the time shown in it is.
 
 | Name | Type | Default | Since | Description |
 |:-----|:-----|:-----|:-----|:-----|
-| text | [KString](#keyword-string-kstring) | **(required)** | vNext | Text to show
-| steps | list([ColorStep](#color-step) \| string) |  | vNext | Color steps where values are ages, e.g. `30m`, `12h`, `5d`, `2w`
-| gradient | boolean | `false` | vNext | Whether to enable smooth color transition between steps
+| text | [KString](#keyword-string-kstring) | **(required)** | v4.5.0 | Text to show
+| steps | list([ColorStep](#color-step) \| string) |  | v4.5.0 | Color steps where values are ages, e.g. `30m`, `12h`, `5d`, `2w`
+| gradient | boolean | `false` | v4.5.0 | Whether to enable smooth color transition between steps
 
 Note: when the text contains more than one relative time (e.g. `"{last_changed|reltime()} / {last_updated|reltime()}"`) the first one determines the color.
 
@@ -491,8 +491,8 @@ Note: All of these values are optional but at least `entity_id` or `state` or `a
 
 | Name | Type | Default | Since | Description |
 |:-----|:-----|:-----|:-----|:-----|
-| after | string |  | vNext | Time without any report after which the device is considered offline, e.g. `"12h"`, `"2d"`. When not specified only `unavailable`/`unknown` entities are.
-| color | string | `var(--state-unavailable-color)` | vNext | Icon color for offline devices
+| after | string |  | v4.5.0 | Time without any report after which the device is considered offline, e.g. `"12h"`, `"2d"`. When not specified only `unavailable`/`unknown` entities are.
+| color | string | `var(--state-unavailable-color)` | v4.5.0 | Icon color for offline devices
 
 ### Attribute object
 
