@@ -55,7 +55,8 @@ const isLevelStep = (step: IColorSteps): step is INumericColorStep => !isStateSt
  */
 export const getColorForSecondaryInfo = (colors: IColorSettings | undefined, secondaryInfo: string | null | undefined): string | undefined => {
     const date = secondaryInfo?.match(/<rt>([^<]+)<\/rt>/)?.[1];
-    if (!colors || !date) {
+    const age = Date.now() - Date.parse(date || "");
+    if (!colors || isNaN(age)) {
         return undefined;
     }
 
@@ -67,7 +68,7 @@ export const getColorForSecondaryInfo = (colors: IColorSettings | undefined, sec
             return isValid;
         });
 
-    const color = getColorFromSteps(ageSteps, Date.now() - Date.parse(date), Infinity, colors);
+    const color = getColorFromSteps(ageSteps, age, Infinity, colors);
 
     // secondary info has its own default color, inheriting would replace it with the color of the name
     return color === defaultColor ? undefined : color;

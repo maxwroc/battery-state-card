@@ -346,7 +346,7 @@ describe("Secondary info colors", () => {
         expect(getColorForSecondaryInfo(colors, info(5))).toBe("#ffffff");
     });
 
-    test.each([["Kitchen"], [""], [null]])("no time in the text (%s)", text => {
+    test.each([["Kitchen"], [""], [null], ["<rt>unknown</rt>"]])("no time in the text (%s)", text => {
         expect(getColorForSecondaryInfo({ steps }, text)).toBeUndefined();
     });
 
