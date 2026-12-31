@@ -99,7 +99,7 @@ export class BatteryStateCard extends LovelaceCard<IBatteryStateCardConfig> {
                 this.config = { ... defaultConfig };
             }
 
-            this.batteryProvider = new BatteryProvider(this.config);
+            this.batteryProvider = new BatteryProvider(this.config, this.requestRefresh);
         }
 
         if (hassUpdated) {
@@ -118,6 +118,11 @@ export class BatteryStateCard extends LovelaceCard<IBatteryStateCardConfig> {
         this.dynamicStyles = this.config.style || "";
 
         this.batteries = this.batteryProvider.getBatteries();
+
+        // the earliest moment when any of the batteries needs an update
+        this.refreshTime = Object.values(this.batteries)
+            .map(b => b.refreshTime)
+            .reduce((min, time) => min === undefined || time !== undefined && time < min ? time : min, undefined);
 
         const indexes = getIdsOfSortedBatteries(this.config, this.batteries)
             // we don't want to have any batteries which are hidden

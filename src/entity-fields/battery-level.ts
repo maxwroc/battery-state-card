@@ -2,6 +2,7 @@ import { RichStringProcessor } from "../rich-string-processor";
 import { HomeAssistantExt } from "../type-extensions";
 import { isNumber, log, toNumber } from "../utils";
 import { EntityDataAccessor } from "../entity-data-accessor";
+import { ILastSeen } from "../last-seen";
 
 /**
  * Some sensor may produce string value like "45%". This regex is meant to parse such values.
@@ -18,9 +19,11 @@ const formattedStatePattern = /(-?[0-9,.]+)\s?(.*)/;
  * Gets battery level/state
  * @param config Entity config
  * @param hass HomeAssistant state object
+ * @param accessor Entity data
+ * @param lastKnown State and attributes to use instead of the current one (when device is offline)
  * @returns Battery level
  */
-export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistantExt, accessor: EntityDataAccessor | undefined): IBatteryState => {
+export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistantExt, accessor: EntityDataAccessor | undefined, lastKnown?: ILastSeen): IBatteryState => {
     const UnknownLevel = hass?.localize("state.default.unknown") || "Unknown";
     let state: string;
     let unit: string | undefined;
@@ -47,11 +50,12 @@ export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistan
         };
     }
 
-    const entityState = accessor.state;
+    const attributes = { ...accessor.attributes, ...lastKnown?.attributes };
+    const entityState = lastKnown?.state === undefined ? accessor.state : { ...accessor.state, state: lastKnown.state, attributes };
     const rawStateValue = entityState.state;
 
     if (config.attribute) {
-        state = accessor.attributes?.[config.attribute]?.toString();
+        state = attributes[config.attribute]?.toString();
         if (state == undefined) {
             log(`Attribute "${config.attribute}" doesn't exist on "${config.entity}" entity`);
             state = UnknownLevel;
@@ -59,8 +63,8 @@ export const getBatteryLevel = (config: IBatteryEntityConfig, hass: HomeAssistan
     }
     else {
         const candidates: (string | number | null | undefined)[] = [
-            config.non_battery_entity ? null: accessor.attributes?.battery_level,
-            config.non_battery_entity ? null: accessor.attributes?.battery,
+            config.non_battery_entity ? null: attributes.battery_level,
+            config.non_battery_entity ? null: attributes.battery,
             rawStateValue
         ];
 
