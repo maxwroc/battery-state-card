@@ -6,7 +6,7 @@ import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
 import entityStyles from "./battery-state-entity.css";
 import { handleAction } from "../handle-action";
-import { getColorForBatteryLevel, getColorForSecondaryInfo } from "../colors";
+import { getColorForBatteryLevel, getColorForText, hasColorSteps } from "../colors";
 import { getSecondaryInfo } from "../entity-fields/get-secondary-info";
 import { getChargingState } from "../entity-fields/charging-state";
 import { getBatteryLevel } from "../entity-fields/battery-level";
@@ -200,7 +200,7 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
      * Starts or stops refreshing of the color which depends on the age, as it changes also without any update from HA
      */
     private setupColorRefresh() {
-        const isNeeded = this.isConnected && !!this.config?.secondary_info_colors;
+        const isNeeded = this.isConnected && hasColorSteps(this.config?.secondary_info);
 
         if (isNeeded && this.colorRefreshTimer === undefined) {
             this.updateSecondaryInfoColor();
@@ -213,7 +213,7 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
     }
 
     private updateSecondaryInfoColor() {
-        this.secondaryInfoColor = getColorForSecondaryInfo(this.config.secondary_info_colors, this.secondaryInfo);
+        this.secondaryInfoColor = getColorForText(this.config.secondary_info, this.secondaryInfo);
     }
 
     /**

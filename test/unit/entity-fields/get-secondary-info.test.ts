@@ -22,6 +22,17 @@ describe("Secondary info", () => {
         expect(result).toBe("50");
     })
 
+    test.each([
+        ["string", "Level {state}", "Level 50"],
+        ["text with steps", { text: "Level {state}", steps: [{ color: "red" }] }, "Level 50"],
+        ["text only", { text: "Level {state}" }, "Level 50"],
+        ["null", <any>null, null],
+    ])("Setting as %s", (_, secondary_info, expected) => {
+        const hassMock = new HomeAssistantMock(true);
+        const entity = hassMock.addEntity("Motion sensor kitchen", "50", {}, "sensor");
+        expect(getSecondaryInfo({ entity: entity.entity_id, secondary_info }, hassMock.createAccessor(entity.entity_id))).toBe(expected);
+    })
+
     test("Attribute 'last_changed'", () => {
         const hassMock = new HomeAssistantMock(true);
         const entity = hassMock.addEntity("Motion sensor kitchen", "50", {}, "sensor");

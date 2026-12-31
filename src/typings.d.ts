@@ -34,6 +34,16 @@ interface IColorSettings {
 }
 
 /**
+ * Text (KString) with the color depending on the age of the time shown in it
+ */
+interface IColorText extends Partial<Pick<IColorSettings, "steps" | "gradient">> {
+    /**
+     * Text to be shown, can contain keywords
+     */
+    text: string;
+}
+
+/**
  * Native Home Assistant action configuration
  * https://www.home-assistant.io/dashboards/actions/#tap-action
  */
@@ -241,12 +251,7 @@ interface IBatteryEntityConfig {
     /**
      * What to display as secondary info
      */
-    secondary_info?: string;
-
-    /**
-     * Colors for the secondary info based on the age of the time shown in there
-     */
-    secondary_info_colors?: IColorSettings;
+    secondary_info?: string | IColorText;
 
     /**
      * Rules for renaming entities/batteries

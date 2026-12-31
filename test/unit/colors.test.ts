@@ -1,4 +1,4 @@
-import { getColorForBatteryLevel, getColorForSecondaryInfo } from "../../src/colors"
+import { getColorForBatteryLevel, getColorForText } from "../../src/colors"
 
 describe("Colors", () => {
 
@@ -317,7 +317,8 @@ describe("Colors", () => {
     })
 })
 
-describe("Secondary info colors", () => {
+describe("Text colors", () => {
+    const text = "Seen {last_changed|reltime()}";
     const steps = [{ value: "5d", color: "inherit" }, { value: "10d", color: "yellow" }, { color: "red" }];
     const info = (days: number) => `Seen <rt>${new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()}</rt>`;
 
@@ -326,37 +327,42 @@ describe("Secondary info colors", () => {
         [6, "yellow"],
         [11, "red"],
     ])("%s days", (days: number, expectedColor: string | undefined) => {
-        expect(getColorForSecondaryInfo({ steps }, info(days))).toBe(expectedColor);
+        expect(getColorForText({ text, steps }, info(days))).toBe(expectedColor);
     });
 
     test("last color is used for everything older", () => {
-        expect(getColorForSecondaryInfo({ steps: steps.slice(0, 2) }, info(11))).toBe("yellow");
+        expect(getColorForText({ text, steps: steps.slice(0, 2) }, info(11))).toBe("yellow");
     });
 
     test("any number of steps", () => {
         const many = Array.from({ length: 12 }, (_, i) => ({ value: `${i + 1}d`, color: `color-${i + 1}` }));
-        expect(getColorForSecondaryInfo({ steps: many }, info(6.5))).toBe("color-7");
-        expect(getColorForSecondaryInfo({ steps: many }, info(11.5))).toBe("color-12");
+        expect(getColorForText({ text, steps: many }, info(6.5))).toBe("color-7");
+        expect(getColorForText({ text, steps: many }, info(11.5))).toBe("color-12");
     });
 
     test("gradient", () => {
         const colors: IColorSettings = { steps: [{ value: "2d", color: "#000000" }, { value: "4d", color: "#ffffff" }], gradient: true };
-        expect(getColorForSecondaryInfo(colors, info(1))).toBe("#000000");
-        expect(getColorForSecondaryInfo(colors, info(3))).toMatch(/^#(7f|80)(7f|80)(7f|80)$/);
-        expect(getColorForSecondaryInfo(colors, info(5))).toBe("#ffffff");
+        expect(getColorForText({ text, ...colors }, info(1))).toBe("#000000");
+        expect(getColorForText({ text, ...colors }, info(3))).toMatch(/^#(7f|80)(7f|80)(7f|80)$/);
+        expect(getColorForText({ text, ...colors }, info(5))).toBe("#ffffff");
     });
 
-    test.each([["Kitchen"], [""], [null], ["<rt>unknown</rt>"]])("no time in the text (%s)", text => {
-        expect(getColorForSecondaryInfo({ steps }, text)).toBeUndefined();
+    test.each([["Kitchen"], [""], [null], ["<rt>unknown</rt>"]])("no time in the text (%s)", processedText => {
+        expect(getColorForText({ text, steps }, processedText)).toBeUndefined();
     });
 
     test("invalid step is skipped", () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-        expect(getColorForSecondaryInfo({ steps: [{ value: "soon", color: "blue" }, { color: "red" }] }, info(1))).toBe("red");
+        expect(getColorForText({ text, steps: [{ value: "soon", color: "blue" }, { color: "red" }] }, info(1))).toBe("red");
         warn.mockRestore();
     });
 
-    test("no config", () => {
-        expect(getColorForSecondaryInfo(undefined, info(1))).toBeUndefined();
+    test("the first time determines the color", () => {
+        expect(getColorForText({ text, steps }, info(6) + info(11))).toBe("yellow");
+        expect(getColorForText({ text, steps }, info(11) + info(6))).toBe("red");
+    });
+
+    test.each([undefined, null, text, { text }])("no color steps (%j)", config => {
+        expect(getColorForText(config, info(11))).toBeUndefined();
     });
 });

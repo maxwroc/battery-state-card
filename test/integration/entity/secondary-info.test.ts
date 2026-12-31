@@ -1,6 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import { BatteryStateEntity } from "../../../src/custom-elements/battery-state-entity";
-import { EntityElements, HomeAssistantMock } from "../../helpers";
+import { BatteryStateCard } from "../../../src/custom-elements/battery-state-card";
+import { CardElements, EntityElements, HomeAssistantMock } from "../../helpers";
 
 it("Secondary info custom text", async () => {
 
@@ -122,14 +123,35 @@ it("Secondary info color based on age", async () => {
     sensor.setLastUpdated(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
     const cardElem = hass.addCard("battery-state-entity", {
         entity: sensor.entity_id,
-        secondary_info: "{last_updated}",
-        secondary_info_colors: { steps: [{ value: "5d", color: "inherit" }, { value: "10d", color: "orange" }, { color: "red" }] },
+        secondary_info: { text: "{last_updated}", steps: [{ value: "5d", color: "inherit" }, { value: "10d", color: "orange" }, { color: "red" }] },
     });
 
     await cardElem.cardUpdated;
 
     const entity = new EntityElements(cardElem);
     expect((<HTMLElement>entity.secondaryInfo).style.color).to.equal("orange");
+});
+
+it("Secondary info color from the card, with a plain text on one entity", async () => {
+    const hass = new HomeAssistantMock<BatteryStateCard>();
+    const ids = ["First", "Second"].map(name => {
+        const sensor = hass.addEntity(name, "80");
+        sensor.setLastUpdated(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
+        return sensor.entity_id;
+    });
+    const cardElem = hass.addCard("battery-state-card", {
+        secondary_info: { text: "Seen {last_updated|reltime()}", steps: [{ value: "5d", color: "inherit" }, { color: "red" }] },
+        entities: [ids[0], { entity: ids[1], secondary_info: "{last_updated}" }],
+    });
+
+    await cardElem.cardUpdated;
+    await cardElem.updateComplete;
+
+    const [first, second] = new CardElements(cardElem).items.map(i => <HTMLElement>i.secondaryInfo);
+    expect(first.style.color).to.equal("red");
+    expect(first.textContent).to.contain("Seen");
+    expect(first.querySelector("ha-relative-time")).to.not.equal(null);
+    expect(second.style.color).to.equal("");
 });
 
 it("Secondary info color is refreshed as time passes", async () => {
@@ -152,8 +174,7 @@ it("Secondary info color is refreshed as time passes", async () => {
         sensor.setLastUpdated(new Date().toISOString());
         const cardElem = hass.addCard("battery-state-entity", {
             entity: sensor.entity_id,
-            secondary_info: "{last_updated}",
-            secondary_info_colors: { steps: [{ value: "1h", color: "green" }, { color: "red" }] },
+            secondary_info: { text: "{last_updated}", steps: [{ value: "1h", color: "green" }, { color: "red" }] },
         });
 
         await cardElem.cardUpdated;

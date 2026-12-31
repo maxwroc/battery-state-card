@@ -48,29 +48,39 @@ const isStateStep = (step: IColorSteps): boolean => typeof step.value === "strin
 const isLevelStep = (step: IColorSteps): step is INumericColorStep => !isStateStep(step);
 
 /**
- * Gets color for the secondary info based on the age of the time shown in there
- * @param colors Color settings, the same as for battery levels but step values are ages e.g. "5d"
- * @param secondaryInfo Secondary info text, date has to be wrapped with RT tag
+ * Whether it is a text with the color steps
+ */
+export const hasColorSteps = (config: string | IColorText | null | undefined): config is IColorText & { steps: IColorSettings["steps"] } =>
+    typeof config === "object" && !!config?.steps;
+
+/**
+ * Gets color for the text based on the age of the time shown in it
+ * @param config Text setting, color steps are the same as for battery levels but their values are ages e.g. "5d"
+ * @param processedText Text to show, dates have to be wrapped with RT tags (the first one is used)
  * @returns Color or undefined when the default one should be used
  */
-export const getColorForSecondaryInfo = (colors: IColorSettings | undefined, secondaryInfo: string | null | undefined): string | undefined => {
-    const date = secondaryInfo?.match(/<rt>([^<]+)<\/rt>/)?.[1];
-    const age = Date.now() - Date.parse(date || "");
-    if (!colors || isNaN(age)) {
+export const getColorForText = (config: string | IColorText | null | undefined, processedText: string | null | undefined): string | undefined => {
+    if (!hasColorSteps(config)) {
         return undefined;
     }
 
-    const ageSteps = safeGetConfigArrayOfObjects(colors.steps, "color")
+    const date = processedText?.match(/<rt>([^<]+)<\/rt>/)?.[1];
+    const age = Date.now() - Date.parse(date || "");
+    if (isNaN(age)) {
+        return undefined;
+    }
+
+    const ageSteps = safeGetConfigArrayOfObjects(config.steps, "color")
         .map(s => ({ ...s, value: s.value === undefined ? undefined : parseRelativeTime(String(s.value)) ?? NaN }))
         .filter(s => {
             const isValid = s.value === undefined || !isNaN(s.value);
-            !isValid && log("Invalid age in secondary_info_colors, expected e.g. '12h' or '5d'");
+            !isValid && log("Invalid age in the color step, expected e.g. '12h' or '5d'");
             return isValid;
         });
 
-    const color = getColorFromSteps(ageSteps, age, Infinity, colors);
+    const color = getColorFromSteps(ageSteps, age, Infinity, config);
 
-    // secondary info has its own default color, inheriting would replace it with the color of the name
+    // the text may have its own default color, e.g. secondary info would get the color of the name
     return color === defaultColor ? undefined : color;
 }
 
@@ -88,7 +98,7 @@ interface INumericColorStep extends IColorSteps {
  * @param defaultStepValue Value for the steps which don't have it
  * @param settings Color settings
  */
-const getColorFromSteps = (steps: INumericColorStep[], value: number, defaultStepValue: number, settings?: IColorSettings): string => {
+const getColorFromSteps = (steps: INumericColorStep[], value: number, defaultStepValue: number, settings?: Omit<IColorSettings, "steps">): string => {
     if (settings?.gradient) {
         return getGradientColors(steps, value, settings.non_percent_values);
     }
