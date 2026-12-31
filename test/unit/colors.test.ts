@@ -305,6 +305,13 @@ describe("Colors", () => {
         expect(getColorForBatteryLevel({ entity: "", colors }, 100, false, "100")).toBe("#00ff00");
     })
 
+    test("only state colors with gradient, default steps for levels", () => {
+        const colors: IColorSettings = { steps: [{ value: "unavailable", color: "blue" }], gradient: true };
+
+        expect(getColorForBatteryLevel({ entity: "", colors }, 10, false, "10")).toBe("var(--label-badge-red)");
+        expect(getColorForBatteryLevel({ entity: "", colors }, 90, false, "90")).toBe("var(--label-badge-green)");
+    })
+
     test("empty steps still disable colors", () => {
         expect(getColorForBatteryLevel({ entity: "", colors: { steps: [] } }, 10, false, "10")).toBe("inherit");
     })

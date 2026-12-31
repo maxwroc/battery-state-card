@@ -17,6 +17,11 @@ import { RichStringProcessor } from "../rich-string-processor";
 import { EntityDataAccessor, resolveSiblings } from "../entity-data-accessor";
 
 /**
+ * How often colors based on the age are refreshed (the same as relative time in HA)
+ */
+const colorRefreshInterval = 60 * 1000;
+
+/**
  * Battery entity element
  */
 export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
@@ -38,6 +43,11 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
      */
     @property({ attribute: false })
     public secondaryInfoColor: string | undefined;
+
+    /**
+     * Timer refreshing the secondary information color
+     */
+    private colorRefreshTimer: number | undefined;
 
     /**
      * Entity state / battery level
@@ -144,22 +154,25 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
         this.name = getName(this.config, this.accessor);
         this.secondaryInfo = getSecondaryInfo(this.config, this.accessor);
-        this.secondaryInfoColor = getColorForSecondaryInfo(this.config.secondary_info_colors, this.secondaryInfo);
+        this.updateSecondaryInfoColor();
         this.icon = getIcon(this.config, level, isCharging, this.accessor);
         this.iconColor = getColorForBatteryLevel(this.config, level, isCharging, this.accessor.state.state);
         this.dynamicStyles = this.config.style || "";
+        this.setupColorRefresh();
     }
 
     connectedCallback() {
         super.connectedCallback();
         // enable action if configured
         this.setupAction(true);
+        this.setupColorRefresh();
     }
 
     disconnectedCallback() {
         super.disconnectedCallback();
         // disabling action if exists
         this.setupAction(false);
+        this.setupColorRefresh();
     }
 
     internalRender() {
@@ -181,6 +194,26 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         }
 
         this.isHidden = false;
+    }
+
+    /**
+     * Starts or stops refreshing of the color which depends on the age, as it changes also without any update from HA
+     */
+    private setupColorRefresh() {
+        const isNeeded = this.isConnected && !!this.config?.secondary_info_colors;
+
+        if (isNeeded && this.colorRefreshTimer === undefined) {
+            this.updateSecondaryInfoColor();
+            this.colorRefreshTimer = window.setInterval(() => this.updateSecondaryInfoColor(), colorRefreshInterval);
+        }
+        else if (!isNeeded && this.colorRefreshTimer !== undefined) {
+            window.clearInterval(this.colorRefreshTimer);
+            this.colorRefreshTimer = undefined;
+        }
+    }
+
+    private updateSecondaryInfoColor() {
+        this.secondaryInfoColor = getColorForSecondaryInfo(this.config.secondary_info_colors, this.secondaryInfo);
     }
 
     /**

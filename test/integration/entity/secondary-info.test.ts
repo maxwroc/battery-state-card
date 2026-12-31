@@ -131,3 +131,47 @@ it("Secondary info color based on age", async () => {
     const entity = new EntityElements(cardElem);
     expect((<HTMLElement>entity.secondaryInfo).style.color).to.equal("orange");
 });
+
+it("Secondary info color is refreshed as time passes", async () => {
+    const realSetInterval = window.setInterval;
+    const realClearInterval = window.clearInterval;
+    const realNow = Date.now;
+    let refresh: (() => void) | undefined;
+    window.setInterval = <any>((callback: () => void, time: number) => {
+        if (time !== 60000) {
+            return realSetInterval(callback, time);
+        }
+        refresh = callback;
+        return -1;
+    });
+    window.clearInterval = <any>((id: number) => id === -1 ? refresh = undefined : realClearInterval(id));
+
+    try {
+        const hass = new HomeAssistantMock<BatteryStateEntity>();
+        const sensor = hass.addEntity("Motion sensor battery level", "80");
+        sensor.setLastUpdated(new Date().toISOString());
+        const cardElem = hass.addCard("battery-state-entity", {
+            entity: sensor.entity_id,
+            secondary_info: "{last_updated}",
+            secondary_info_colors: { steps: [{ value: "1h", color: "green" }, { color: "red" }] },
+        });
+
+        await cardElem.cardUpdated;
+        await cardElem.updateComplete;
+        const color = () => (<HTMLElement>new EntityElements(cardElem).secondaryInfo).style.color;
+        expect(color()).to.equal("green");
+
+        Date.now = () => realNow() + 2 * 60 * 60 * 1000;
+        refresh!();
+        await cardElem.updateComplete;
+        expect(color()).to.equal("red");
+
+        cardElem.remove();
+        expect(refresh).to.equal(undefined);
+    }
+    finally {
+        window.setInterval = realSetInterval;
+        window.clearInterval = realClearInterval;
+        Date.now = realNow;
+    }
+});

@@ -26,9 +26,12 @@ import { isNumber, log, parseRelativeTime, safeGetConfigArrayOfObjects } from ".
     const allSteps = safeGetConfigArrayOfObjects(config.colors?.steps, "color");
     const levelSteps = allSteps.filter(isLevelStep);
     // default steps are used as well when there are only colors for states
-    const useDefaultSteps = !config.colors?.gradient && (!config.colors?.steps || (allSteps.length > 0 && levelSteps.length == 0));
+    if ((!config.colors?.steps && !config.colors?.gradient) || (allSteps.length > 0 && levelSteps.length == 0)) {
+        // without settings as gradient is not possible with the default colors
+        return getColorFromSteps(defaultColorSteps, batteryLevel, 100);
+    }
 
-    return getColorFromSteps(useDefaultSteps ? defaultColorSteps : levelSteps, batteryLevel, 100, config.colors);
+    return getColorFromSteps(levelSteps, batteryLevel, 100, config.colors);
 }
 
 /**
