@@ -17,6 +17,7 @@ const entitiesGlobalProps: (keyof IBatteryEntityConfig)[] = [
     "icon",
     "name",
     "non_battery_entity",
+    "offline",
     "respect_visibility_setting",
     "round",
     "secondary_info",
@@ -68,7 +69,7 @@ export class BatteryProvider {
      */
     private initialized: boolean = false;
 
-    constructor(private config: IBatteryStateCardConfig) {
+    constructor(private config: IBatteryStateCardConfig, private requestRefresh?: () => void) {
         const filterConfig = config.filter || config.filters;
         this.include = filterConfig?.include?.map(createFilter);
         this.exclude = filterConfig?.exclude?.map(createFilter);
@@ -124,6 +125,7 @@ export class BatteryProvider {
 
         const battery = <IBatteryCollectionItem>new BatteryStateEntity();
         battery.entityId = entityConfig.entity
+        battery.requestParentRefresh = this.requestRefresh;
         battery.setConfig(entityConfig);
 
         return battery;

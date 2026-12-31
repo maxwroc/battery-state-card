@@ -1,12 +1,12 @@
 import { css } from "lit";
 import { property } from "lit/decorators.js"
-import { safeGetConfigObject } from "../utils";
+import { log, parseRelativeTime, safeGetConfigObject } from "../utils";
 import { batteryHtml, debugOutput } from "./battery-state-entity.views";
 import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
 import entityStyles from "./battery-state-entity.css";
 import { handleAction } from "../handle-action";
-import { getColorForBatteryLevel, getColorForText, hasColorSteps } from "../colors";
+import { getColorForBatteryLevel, getColorForState, getColorForText, hasColorSteps } from "../colors";
 import { getSecondaryInfo } from "../entity-fields/get-secondary-info";
 import { getChargingState } from "../entity-fields/charging-state";
 import { getBatteryLevel } from "../entity-fields/battery-level";
@@ -15,6 +15,17 @@ import { getIcon } from "../entity-fields/get-icon";
 import { EntityRegistryEntry } from "../type-extensions";
 import { RichStringProcessor } from "../rich-string-processor";
 import { EntityDataAccessor, resolveSiblings } from "../entity-data-accessor";
+import { getLastSeen, ILastSeen, isUnavailable } from "../last-seen";
+
+/**
+ * Default icon color for offline devices
+ */
+const defaultOfflineColor = "var(--state-unavailable-color, #9e9e9e)";
+
+/**
+ * Usage of the {last_seen} keyword in any of the settings
+ */
+const lastSeenKeyword = /\{(computed\.)?last_seen[|}]/;
 
 /**
  * How often colors based on the age are refreshed (the same as relative time in HA)
@@ -109,7 +120,8 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
     async internalUpdate() {
 
-        this.accessor = new EntityDataAccessor(this.hass!, this.config.entity);
+        this.refreshTime = undefined;
+        const accessor = this.accessor = new EntityDataAccessor(this.hass!, this.config.entity);
 
         if (!this.accessor.state) {
             this.alert = {
@@ -130,12 +142,26 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
             this.showEntity();
         }
 
-        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor);
+        let lastSeen: ILastSeen | undefined;
+        if (this.isLastSeenNeeded()) {
+            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings, this.requestRefresh);
+            if (accessor !== this.accessor) {
+                // newer update has started when we were waiting for the history
+                return;
+            }
+
+            this.accessor.setComputed("last_seen", this.getLastSeenText(lastSeen));
+        }
+
+        const isOffline = this.isOffline(lastSeen);
+        this.accessor.setComputed("offline", isOffline);
+
+        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor, isOffline ? lastSeen : undefined);
         this.state = state;
         this.unit = unit;
         this.stateNumeric = level;
 
-        const isCharging = getChargingState(this.config, this.state, this.hass!, siblings);
+        const isCharging = !isOffline && getChargingState(this.config, this.state, this.hass!, siblings);
         const chargingText = this.config.charging_state?.secondary_info_text || "Charging"; // todo: think about i18n
         const processor = new RichStringProcessor(this.accessor);
         this.accessor.setComputed("charging", {
@@ -156,7 +182,9 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         this.secondaryInfo = getSecondaryInfo(this.config, this.accessor);
         this.updateSecondaryInfoColor();
         this.icon = getIcon(this.config, level, isCharging, this.accessor);
-        this.iconColor = getColorForBatteryLevel(this.config, level, isCharging, this.accessor.state.state);
+        this.iconColor = isOffline
+            ? this.config.offline?.color || getColorForState(this.config, this.accessor.state.state) || defaultOfflineColor
+            : getColorForBatteryLevel(this.config, level, isCharging, this.accessor.state.state);
         this.dynamicStyles = this.config.style || "";
         this.setupColorRefresh();
     }
@@ -214,6 +242,63 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
     private updateSecondaryInfoColor() {
         this.secondaryInfoColor = getColorForText(this.config.secondary_info, this.secondaryInfo);
+    }
+
+    /**
+     * Whether the time or the last known level is going to be used, as it may require a history request
+     */
+    private isLastSeenNeeded(): boolean {
+        const { offline } = this.config;
+        return !!offline && (offline.after !== undefined || isUnavailable(this.accessor.state.state))
+            || lastSeenKeyword.test(JSON.stringify(this.config));
+    }
+
+    /**
+     * Time of the last report, "unknown" when there wasn't any in the history
+     */
+    private getLastSeenText(lastSeen: ILastSeen | undefined): string | undefined {
+        if (!lastSeen) {
+            return undefined;
+        }
+
+        return lastSeen.time === undefined
+            ? this.hass?.localize("state.default.unknown") || "Unknown"
+            : new Date(lastSeen.time).toISOString();
+    }
+
+    /**
+     * Whether the device should be presented as offline
+     */
+    private isOffline(lastSeen: ILastSeen | undefined): boolean {
+        if (!this.config.offline) {
+            return false;
+        }
+
+        if (isUnavailable(this.accessor.state.state)) {
+            return true;
+        }
+
+        if (this.config.offline.after === undefined) {
+            return false;
+        }
+
+        const after = parseRelativeTime(String(this.config.offline.after));
+        if (after === undefined) {
+            log(`Invalid value of offline.after, expected e.g. "12h" or "2d": ${this.config.offline.after}`);
+            return false;
+        }
+
+        if (!lastSeen) {
+            return false;
+        }
+
+        if (lastSeen.time === undefined || Date.now() - lastSeen.time > after) {
+            return true;
+        }
+
+        // there may be no update from HA when it becomes offline
+        this.refreshTime = lastSeen.time + after + 1000;
+        return false;
     }
 
     /**

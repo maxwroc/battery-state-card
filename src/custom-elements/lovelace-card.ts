@@ -4,6 +4,11 @@ import { throttledCall } from "../utils";
 import { property } from "lit/decorators.js"
 
 /**
+ * Longer delays are not supported by browsers
+ */
+const maxTimerDelay = 2 ** 31 - 1;
+
+/**
  * Lovelace UI component/card base
  */
 export abstract class LovelaceCard<TConfig> extends LitElement {
@@ -46,6 +51,27 @@ export abstract class LovelaceCard<TConfig> extends LitElement {
     private hassUpdated = false;
 
     /**
+     * Number of the latest update, used to ignore results of the obsolete ones
+     */
+    private updateRevision = 0;
+
+    /**
+     * When the component should be updated even if there is no update from HA (timestamp)
+     */
+    public refreshTime: number | undefined;
+
+    /**
+     * Timer for the above
+     */
+    private refreshTimer: number | undefined;
+
+    /**
+     * Set when a parent component takes care about the refreshes. It has to update as well (sorting, groups, filters)
+     * and this one may be not in the DOM (not attached yet or hidden).
+     */
+    public requestParentRefresh: (() => void) | undefined;
+
+    /**
      * Safe update triggering function
      *
      * It happens quite often that setConfig or hassio setter are called few times
@@ -54,19 +80,28 @@ export abstract class LovelaceCard<TConfig> extends LitElement {
      */
     private triggerUpdate = throttledCall(async () => {
 
+        const revision = ++this.updateRevision;
         this.alert = undefined;
 
+        let error: unknown;
         try {
             await this.internalUpdate(this.configUpdated, this.hassUpdated);
-            this.error = undefined;
         }
         catch (e: unknown) {
-            if (typeof e === "string") {
-                this.error = { message: e, name: "" };
-            }
-            else if (e instanceof Error) {
-                this.error = e;
-            }
+            error = e;
+        }
+
+        if (revision !== this.updateRevision) {
+            // newer update is in progress (or done already), it takes care about the rest
+            return;
+        }
+
+        this.error = undefined;
+        if (typeof error === "string") {
+            this.error = { message: error, name: "" };
+        }
+        else if (error instanceof Error) {
+            this.error = error;
         }
 
         if (this.configUpdated) {
@@ -78,7 +113,47 @@ export abstract class LovelaceCard<TConfig> extends LitElement {
         this.hassUpdated = false;
         this.updateNotifyQueue.forEach(n => n());
         this.updateNotifyQueue = [];
+        this.setupRefreshTimer();
     }, 100);
+
+    connectedCallback() {
+        super.connectedCallback();
+        this.setupRefreshTimer();
+    }
+
+    disconnectedCallback() {
+        super.disconnectedCallback();
+        window.clearTimeout(this.refreshTimer);
+    }
+
+    /**
+     * Updates the component (and its parent) without waiting for an update from HA
+     */
+    requestRefresh = () => {
+        if (this.requestParentRefresh) {
+            this.requestParentRefresh();
+        }
+        else {
+            // when it is not in the DOM it is done as soon as it gets there
+            this.refreshTime = Date.now();
+            this.setupRefreshTimer();
+        }
+    }
+
+    private setupRefreshTimer() {
+        window.clearTimeout(this.refreshTimer);
+
+        if (this.refreshTime === undefined || this.requestParentRefresh || !this.isConnected) {
+            return;
+        }
+
+        // when the time is too distant the update just sets the timer again
+        const delay = Math.min(Math.max(this.refreshTime - Date.now(), 0), maxTimerDelay);
+        this.refreshTimer = window.setTimeout(() => {
+            this.refreshTime = undefined;
+            this.hass = this.hass;
+        }, delay);
+    }
 
     /**
      * HomeAssistant object setter

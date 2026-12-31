@@ -130,6 +130,7 @@ These options can be specified both per-entity and at the top level (affecting a
 | round | number |  | v2.1.0 | Rounds the value to number of fractional digits
 | unit | string | `"%"` | v2.1.0 | Override for unit displayed next to the state/level value ([example](#other-use-cases))
 | value_override | [KString](#keyword-string-kstring) |  | v3.0.0 | Allows to override the battery level value. The processed override can be converted with `state_map`. The `multiplier` and `round` settings are ignored
+| offline | [Offline](#offline-object) |  | vNext | How to detect and show devices which are offline ([example](#last-seen-and-offline-devices))
 | non_battery_entity | boolean | `false` | v3.0.0 | Disables default battery state sources e.g. "battery_level" attribute
 | default_state_formatting | boolean | `true` | v3.1.0 | Can be used to disable default state formatting e.g. entity display precision setting
 | debug | boolean \| string | `false` | v3.2.0 | Whether to show debug output (all available entity data). You can use entity_id if you want to debug specific one.
@@ -176,6 +177,7 @@ This is a string value containing dynamic values. Data for dynamic values can be
 |:-----|:-----|:-----|
 | Charging state | `"{charging.text}"` | Shows text specified in [ChargingState](#charging-state-object)
 | Entity property | `"{last_updated}"` | Current entity property. To ensure relative time, use the reltime() function via "\|" (see below). E.g.: `"Changed: {last_updated\|reltime()}"`
+| Last report | `"{last_seen}"` | Time of the last real report from the device. In contrast to `last_changed` it survives HA restarts ([more](#last-seen-and-offline-devices))
 | Entity attributes | `"Remaining time: {attributes.remaining_time}"` | Current entity attribute value.
 | Other entity data | `"Since last charge: {sensor.tesla.attributes.distance}"` | You can use full "path" to the other entity data
 
@@ -484,6 +486,13 @@ Note: All of these values are optional but at least `entity_id` or `state` or `a
 | state | list(any) |  | v1.1.0 | List of values indicating charging in progress
 | icon | string |  | v1.1.0 | Icon to show when charging is in progress
 | secondary_info_text | [KString](#keyword-string-kstring) |  | v1.1.0 | Text to be shown when battery is charging. Supports dynamic values (e.g., `{state}`, `{attributes.x}`). To show it you need to have `secondary_info: "{charging.text}"` property set on entity. ([example](#secondary-info))
+
+### Offline object
+
+| Name | Type | Default | Since | Description |
+|:-----|:-----|:-----|:-----|:-----|
+| after | string |  | vNext | Time without any report after which the device is considered offline, e.g. `"12h"`, `"2d"`. When not specified only `unavailable`/`unknown` entities are.
+| color | string | `var(--state-unavailable-color)` | vNext | Icon color for offline devices
 
 ### Attribute object
 
@@ -1038,6 +1047,35 @@ entities:
   - sensor.bedroom_motion_battery_level
   - sensor.bathroom_motion_battery_level
 ```
+
+### Last seen and offline devices
+
+Home Assistant resets `last_changed` and `last_updated` of all entities when it starts. On top of that some integrations (e.g. mobile app, Bluetooth sensors) restore old values, so a device which has been off for days looks like it has just reported.
+
+`{last_seen}` shows when the device really reported something. For entities which have not been updated since the restart the time is taken from the history (recorder). Other entities of the same device are respected as well, since a battery level can stay the same for months.
+
+```yaml
+type: "custom:battery-state-card"
+secondary_info: "{last_seen}"
+offline:
+  color: "#9e9e9e"
+sort:
+  - by: entity.computed.offline
+    desc: true
+  - by: state
+entities:
+  - entity: sensor.tablet_battery_level
+    # this one never becomes unavailable
+    offline:
+      after: 2d
+      color: "#9e9e9e"
+```
+
+Offline devices are shown with their last known level. Without the `color` setting unavailable entities get the [color of their state](#colors-for-states), if there is one, and all the others are grey.
+
+Note: Home Assistant tells the card about changed values only. When all the values of a device can stay the same for a longer time, use a long enough `after` or don't use it at all, otherwise a working device may be shown as offline.
+
+Note: there is no last report time for entities excluded from the recorder, and for devices silent for longer than the recorder keeps the history.
 
 ### Tap actions
 
