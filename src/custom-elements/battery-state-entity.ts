@@ -23,9 +23,9 @@ import { getLastSeen, ILastSeen, isUnavailable } from "../last-seen";
 const defaultOfflineColor = "var(--state-unavailable-color, #9e9e9e)";
 
 /**
- * Longer delays are not supported by browsers
+ * Usage of the {last_seen} keyword in any of the settings
  */
-const maxTimerDelay = 2 ** 31 - 1001;
+const lastSeenKeyword = /\{(computed\.)?last_seen[|}]/;
 
 /**
  * Battery entity element
@@ -91,11 +91,6 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
     public accessor!: EntityDataAccessor;
 
     /**
-     * Timer for the moment when device becomes offline
-     */
-    private offlineCheckTimer: number | undefined;
-
-    /**
      * Numeric representation of the state
      */
     public stateNumeric: number | undefined;
@@ -109,6 +104,7 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
     async internalUpdate() {
 
+        this.refreshTime = undefined;
         const accessor = this.accessor = new EntityDataAccessor(this.hass!, this.config.entity);
 
         if (!this.accessor.state) {
@@ -131,8 +127,8 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         }
 
         let lastSeen: ILastSeen | undefined;
-        if (this.config.offline || this.config.secondary_info?.includes("last_seen")) {
-            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings, this.config.attribute);
+        if (this.isLastSeenNeeded()) {
+            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings, this.requestRefresh);
             if (accessor !== this.accessor) {
                 // newer update has started when we were waiting for the history
                 return;
@@ -185,7 +181,6 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         super.disconnectedCallback();
         // disabling action if exists
         this.setupAction(false);
-        this.setupOfflineCheck();
     }
 
     internalRender() {
@@ -207,6 +202,15 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         }
 
         this.isHidden = false;
+    }
+
+    /**
+     * Whether the time or the last known level is going to be used, as it may require a history request
+     */
+    private isLastSeenNeeded(): boolean {
+        const { offline } = this.config;
+        return !!offline && (offline.after !== undefined || isUnavailable(this.accessor.state.state))
+            || lastSeenKeyword.test(JSON.stringify(this.config));
     }
 
     /**
@@ -248,22 +252,13 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
             return false;
         }
 
-        const silentFor = lastSeen.time === undefined ? Infinity : Date.now() - lastSeen.time;
-        this.setupOfflineCheck(after - silentFor);
-
-        return silentFor > after;
-    }
-
-    /**
-     * Schedules an update for the moment when device should become offline, as there may be no update from HA then
-     * @param delay Time left, nothing is scheduled when it has passed already
-     */
-    private setupOfflineCheck(delay?: number) {
-        window.clearTimeout(this.offlineCheckTimer);
-
-        if (delay !== undefined && delay >= 0 && delay < maxTimerDelay && this.isConnected) {
-            this.offlineCheckTimer = window.setTimeout(() => this.hass = this.hass, delay + 1000);
+        if (lastSeen.time === undefined || Date.now() - lastSeen.time > after) {
+            return true;
         }
+
+        // there may be no update from HA when it becomes offline
+        this.refreshTime = lastSeen.time + after + 1000;
+        return false;
     }
 
     /**

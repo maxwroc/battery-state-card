@@ -9,6 +9,8 @@ const start = now - 40 * minute;
 
 const iso = (time: number) => new Date(time).toISOString();
 const row = (state: string, time: number, a?: IMap<any>) => ({ s: state, lu: time / 1000, a });
+/** Update without a change of the state */
+const update = (state: string, time: number) => ({ ...row(state, time), lc: (time - day) / 1000 });
 
 let id = 0;
 
@@ -50,7 +52,9 @@ const createHass = (battery: [string, number], temperature: [string, number], hi
     return {
         requests,
         setTemperature: (value: [string, number]) => hass.states = <any>{ ...hass.states, [`${prefix}_temperature`]: state(`${prefix}_temperature`, value) },
-        get: (attribute?: string, siblings = [{ entity_id: `${prefix}_temperature` }]) => getLastSeen(hass, `${prefix}_battery`, siblings, attribute),
+        get: (siblings: ISiblingEntity[] = [{ entity_id: `${prefix}_temperature` }], onChange?: () => void) => getLastSeen(hass, `${prefix}_battery`, siblings, onChange),
+        hass,
+        prefix,
     };
 }
 
@@ -126,13 +130,54 @@ describe("Last seen", () => {
         expect(requests[1].entity_ids.length).toBe(1);
     });
 
-    test("unavailable: attributes are not requested when level is in the state", async () => {
-        const { get, requests } = createHass(["unavailable", restored], ["unavailable", restored], {
-            "sensor.battery": [row("95", now - 3 * hour, { other: 45 }), row("unavailable", now - 2 * hour)],
+    test("unavailable: attributes when the state is numeric", async () => {
+        const { get } = createHass(["unavailable", restored], ["unavailable", restored], {
+            "sensor.battery": [row("21", now - 3 * hour, { battery_level: 80 }), row("unavailable", now - 2 * hour)],
         });
+        expect(await get()).toMatchObject({ state: "21", attributes: { battery_level: 80 } });
+    });
+
+    test("unavailable: change not saved by the recorder yet", async () => {
+        const changed = now - 10 * 1000;
+        const history = { "sensor.battery": [row("21", now - 3 * hour, { battery_level: 80 })] };
+        const { get, requests } = createHass(["unavailable", changed], ["unavailable", restored], history);
+        const timeouts = jest.spyOn(<any>globalThis, "setTimeout");
+        const onChange = jest.fn();
+        expect((await get(undefined, onChange))?.attributes).toEqual({ battery_level: 80 });
+        expect(requests[1].end_time).toBe(iso(changed));
+
+        // the last report was missing in the first response
+        const retry = timeouts.mock.calls.find((args: any) => args[1] === minute)![0] as () => void;
+        timeouts.mockRestore();
+        history["sensor.battery"].push(row("20", changed - 1000, { battery_level: 79 }), row("unavailable", changed));
+        expect(onChange).not.toHaveBeenCalled();
+        retry();
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(await get()).toMatchObject({ time: changed - 1000, state: "20", attributes: { battery_level: 79 } });
+    });
+
+    test("available entity: no request for the attributes", async () => {
+        const { get, requests } = createHass(["85", restored], ["20", restored], { "sensor.battery": [row("85", now - 3 * hour)] });
         await get();
         expect(requests.length).toBe(1);
-        expect((await get("other"))?.attributes).toEqual({ other: 45 });
+    });
+
+    test("updates of the attributes only are reports", async () => {
+        const { get, requests } = createHass(["100", restored], ["20", restored], {
+            "sensor.battery": [row("100", now - 5 * hour), update("100", now - 2 * hour), row("100", restored)],
+        });
+        expect((await get())?.time).toBe(now - 2 * hour);
+        expect(requests[0].minimal_response).toBe(false);
+    });
+
+    test.each([true, false])("Battery Notes entity: entities of the source integration (source known: %s)", async isSourceKnown => {
+        const mirror = createHass(["100", restored], ["20", now - minute], {}, "ble");
+        const { hass, prefix } = mirror;
+        hass.entities[`${prefix}_battery`].platform = "battery_notes";
+        if (isSourceKnown) {
+            hass.states[`${prefix}_battery`].attributes = <any>{ source_entity_id: `${prefix}_temperature` };
+        }
+        expect((await mirror.get([{ entity_id: `${prefix}_temperature`, device_class: "battery" }]))?.time).toBe(Date.parse(iso(now - minute)));
     });
 
     test("result is not shared between lookups with different siblings", async () => {
@@ -140,7 +185,7 @@ describe("Last seen", () => {
             "sensor.battery": [row("85", now - 5 * hour)],
             "sensor.temperature": [row("20", now - 2 * hour)],
         });
-        expect((await get(undefined, []))?.time).toBe(now - 5 * hour);
+        expect((await get([]))?.time).toBe(now - 5 * hour);
         expect((await get())?.time).toBe(now - 2 * hour);
     });
 
@@ -163,15 +208,23 @@ describe("Last seen", () => {
     });
 
     test("slow history: time limit is common for all the updates", async () => {
-        const hass = createHass(["85", restored], ["20", restored], {}, "ble", () => new Promise(() => {}));
-        const first = hass.get();
+        let respond: (value: any) => void;
+        const hass = createHass(["85", restored], ["20", restored], {}, "ble", () => new Promise(resolve => respond = resolve));
+        const onChange = jest.fn();
+        const first = hass.get(undefined, onChange);
         await new Promise(resolve => setTimeout(resolve, 1500));
         const secondStart = Date.now();
-        expect(await hass.get()).toBeUndefined();
+        expect(await hass.get(undefined, onChange)).toBeUndefined();
         expect(await first).toBeUndefined();
         expect(Date.now() - secondStart).toBeLessThan(1000);
         expect(await hass.get()).toBeUndefined();
         expect(Date.now() - secondStart).toBeLessThan(1000);
+
+        expect(onChange).not.toHaveBeenCalled();
+        respond!({ [`${hass.prefix}_battery`]: [row("85", now - 5 * hour)] });
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect((await hass.get())?.time).toBe(now - 5 * hour);
     });
 
     test("failed history request", async () => {
@@ -189,6 +242,10 @@ describe("Process history", () => {
         ["same value after short gap is restored", [row("85", now - 5 * hour), row("unavailable", start - 1000), row("85", start)], now - 5 * hour],
         ["same value after long gap is a report", [row("85", now - 5 * hour), row("unavailable", now - 3 * hour), row("85", start)], start],
         ["different value after short gap is a report", [row("85", now - 5 * hour), row("unknown", start - 1000), row("84", start)], start],
+        ["the same value created again without a gap is restored", [row("85", now - 5 * hour), row("85", start)], now - 5 * hour],
+        ["update of the attributes is a report", [row("85", now - 5 * hour), update("85", now - 4 * hour)], now - 4 * hour],
+        ["update of the attributes right after the start is not a report", [row("85", now - 5 * hour), row("85", start), update("85", start + minute)], now - 5 * hour],
+        ["update of the attributes later after the start is a report", [row("85", now - 5 * hour), row("85", start), update("85", start + 10 * minute)], start + 10 * minute],
         ["state at the start of the window is not a report", [row("85", now - day)], undefined],
         ["no history", undefined, undefined],
     ])("%s", (_, history, expected) => {

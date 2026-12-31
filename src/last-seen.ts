@@ -1,5 +1,6 @@
 import { HomeAssistantExt } from "./type-extensions";
-import { isNumber, log } from "./utils";
+import { BATTERY_NOTES_PLATFORM } from "./entity-data-accessor";
+import { log } from "./utils";
 
 const minute = 60 * 1000;
 const day = 24 * 60 * minute;
@@ -25,9 +26,14 @@ const lookupDays = [1, 30];
 const lookupTimeout = 2000;
 
 /**
- * How long to wait before trying again when history could not be retrieved
+ * How long to wait before trying again when history could not be retrieved or was not complete
  */
 const retryDelay = minute;
+
+/**
+ * The recorder saves states with a delay, history should be complete after that time
+ */
+const recorderDelay = 5 * minute;
 
 export interface ILastSeen {
     /**
@@ -41,7 +47,7 @@ export interface ILastSeen {
     state?: string;
 
     /**
-     * Last known attributes, only when the level may come from them
+     * Last known attributes, only when the entity is unavailable
      */
     attributes?: IMap<any>;
 
@@ -56,6 +62,8 @@ interface IHistoryState {
     s: string;
     /** Last updated (seconds) */
     lu: number;
+    /** Last changed (seconds), only when different than the above */
+    lc?: number;
     /** Attributes */
     a?: IMap<any>;
 }
@@ -99,6 +107,7 @@ export const processHistory = (history: IHistoryState[] | undefined, windowStart
     const result: ILastSeen = {};
     let lastState: string | undefined;
     let unavailableSince: number | undefined;
+    let restoredAt = -Infinity;
 
     (history || []).forEach(entry => {
         const time = Math.round(entry.lu * 1000);
@@ -108,9 +117,19 @@ export const processHistory = (history: IHistoryState[] | undefined, windowStart
             return;
         }
 
-        const isRestored = entry.s === lastState
-            && unavailableSince !== undefined
-            && time - unavailableSince < restoreGap;
+        let isRestored = false;
+        if (entry.s === lastState) {
+            if (entry.lc === undefined) {
+                // The same value but "last changed" is new, so the entity was created again (HA restart or reload).
+                // It's a report only if the device was really away before.
+                isRestored = unavailableSince === undefined || time - unavailableSince < restoreGap;
+                restoredAt = isRestored ? time : restoredAt;
+            }
+            else {
+                // only attributes were updated, right after the start it's still a part of restoring
+                isRestored = time - restoredAt < startGracePeriod;
+            }
+        }
 
         // the first entry is the state at the start of the window, it's not known when it was reported
         if (time > windowStart + 1000 && !isRestored) {
@@ -157,7 +176,8 @@ const fetchHistory = async (hass: HomeAssistantExt, entityIds: string[], days: n
         start_time: new Date(start).toISOString(),
         end_time: new Date(now).toISOString(),
         entity_ids: entityIds,
-        minimal_response: true,
+        // the minimal one skips updates without a change of the state
+        minimal_response: false,
         no_attributes: true,
         significant_changes_only: false,
     });
@@ -214,47 +234,121 @@ const queueLookup = (hass: HomeAssistantExt, entityId: string, deviceEntities: s
         queue.push({ hass, entityId, deviceEntities, resolve, reject });
     });
 
+interface ICachedLookup {
+    /**
+     * Times of the last change, lookup is valid until these are the same
+     */
+    validity: string;
+
+    /**
+     * Result, undefined when it is not available (yet)
+     */
+    result: Promise<ILastSeen | undefined>;
+
+    /**
+     * Whether there will be another (or the first) result
+     */
+    isPending: boolean;
+
+    /**
+     * Functions to call then
+     */
+    listeners: Set<() => void>;
+}
+
 /**
  * Lookup results. Entity gets a new "last_changed" with every HA restart, and when it becomes unavailable, so the
  * entries are valid until then.
  */
-const lookups = new Map<string, { validity: string, result: Promise<ILastSeen | undefined> }>();
+const lookups = new Map<string, ICachedLookup>();
 
-const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[], attribute?: string): Promise<ILastSeen | undefined> => {
-    const state = hass.states[entityId].state;
+const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[]): ICachedLookup => {
+    const entity = hass.states[entityId];
     // other entities matter only when they are unavailable, otherwise their time is known without the history
     const validity = [entityId, ...deviceEntities.filter(id => isUnavailable(hass.states[id].state))]
         .map(id => hass.states[id].last_changed)
         .join();
     // result depends on all of these, and they may be different for every card
-    const key = JSON.stringify([entityId, attribute, [...deviceEntities].sort()]);
+    const key = JSON.stringify([entityId, [...deviceEntities].sort()]);
     const cached = lookups.get(key);
     if (cached?.validity === validity) {
-        return cached.result;
+        return cached;
     }
 
-    const addAttributes = async (lastSeen: ILastSeen): Promise<ILastSeen> => {
-        // unavailable entities don't have them, and the level can be there when it is not in the state
-        if (isUnavailable(state) && lastSeen.unavailableSince && (attribute || (lastSeen.state && !isNumber(lastSeen.state)))) {
-            return { ...lastSeen, attributes: await fetchLastAttributes(hass, entityId, lastSeen.unavailableSince) };
-        }
-
-        return lastSeen;
+    const notify = () => {
+        lookup.listeners.forEach(listener => listener());
+        lookup.listeners.clear();
     };
 
-    const response = queueLookup(hass, entityId, deviceEntities).then(addAttributes).catch(e => {
-        log(`Could not get history: ${e?.message || e}`);
-        setTimeout(() => lookups.delete(key), retryDelay);
-        return undefined;
-    });
+    const retryLater = () => setTimeout(() => {
+        if (lookups.get(key) === lookup) {
+            lookups.delete(key);
+        }
+        notify();
+    }, retryDelay);
 
-    // time limit is common for all the updates waiting for the same lookup, so new ones don't postpone rendering
-    const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), lookupTimeout));
-    const lookup = { validity, result: Promise.race([response, timeout]) };
-    response.then(() => lookup.result = response);
+    const getResult = async (): Promise<ILastSeen | undefined> => {
+        try {
+            const lastSeen = await queueLookup(hass, entityId, deviceEntities);
+            // there is nothing to look for when entity is excluded from the recorder
+            if (!isUnavailable(entity.state) || lastSeen.state === undefined) {
+                lookup.isPending = false;
+                return lastSeen;
+            }
+
+            const changed = Date.parse(entity.last_changed);
+            // unavailable entities don't have the attributes, and the level may be there
+            const attributes = await fetchLastAttributes(hass, entityId, lastSeen.unavailableSince ?? changed);
+            // the last changes may be not saved yet
+            lookup.isPending = lastSeen.unavailableSince === undefined && Date.now() - changed < recorderDelay;
+            if (lookup.isPending) {
+                retryLater();
+            }
+
+            return { ...lastSeen, attributes };
+        }
+        catch (e: any) {
+            log(`Could not get history: ${e?.message || e}`);
+            retryLater();
+            return undefined;
+        }
+    };
+
+    const lookup: ICachedLookup = { validity, result: Promise.resolve(undefined), isPending: true, listeners: new Set() };
     lookups.set(key, lookup);
 
-    return lookup.result;
+    const response = getResult();
+    // time limit is common for all the updates waiting for the same lookup, so new ones don't postpone rendering
+    let isLate = false;
+    const timeout = new Promise<undefined>(resolve => setTimeout(() => { isLate = true; resolve(undefined); }, lookupTimeout));
+    lookup.result = Promise.race([response, timeout]);
+    response.then(result => {
+        lookup.result = response;
+        if (isLate && result) {
+            notify();
+        }
+        else if (!lookup.isPending) {
+            lookup.listeners.clear();
+        }
+    });
+
+    return lookup;
+}
+
+/**
+ * Gets platform of the integration which gets the data from the device
+ */
+const getDevicePlatform = (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[]): string | undefined => {
+    const platform = hass.entities?.[entityId]?.platform;
+    if (platform !== BATTERY_NOTES_PLATFORM) {
+        return platform;
+    }
+
+    // Battery Notes only mirrors an entity of other integration
+    const source = hass.states[entityId].attributes.source_entity_id
+        || siblings.find(s => s.device_class === "battery" && hass.entities[s.entity_id].platform !== platform)?.entity_id;
+
+    return hass.entities[source]?.platform || platform;
 }
 
 /**
@@ -268,11 +362,11 @@ const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities:
  * @param hass HomeAssistant object
  * @param entityId Battery entity
  * @param siblings Other entities of the same device
- * @param attribute Attribute with the battery level (if configured)
+ * @param onChange Called when a better result is available (history was late or not complete)
  * @returns Undefined when the data is not available (yet)
  */
-export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[], attribute?: string): Promise<ILastSeen | undefined> => {
-    const platform = hass.entities?.[entityId]?.platform;
+export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[], onChange?: () => void): Promise<ILastSeen | undefined> => {
+    const platform = getDevicePlatform(hass, entityId, siblings);
     const deviceEntities = siblings
         .map(s => s.entity_id)
         // other integrations (e.g. helpers attached to the device) or available updates don't tell anything about the device
@@ -291,7 +385,12 @@ export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, sibl
         return { time: liveTime, state };
     }
 
-    const fromHistory = await lookupHistory(hass, entityId, deviceEntities, attribute);
+    const lookup = lookupHistory(hass, entityId, deviceEntities);
+    if (lookup.isPending && onChange) {
+        lookup.listeners.add(onChange);
+    }
+
+    const fromHistory = await lookup.result;
 
     return fromHistory && { ...fromHistory, time: max(liveTime, fromHistory.time) };
 }

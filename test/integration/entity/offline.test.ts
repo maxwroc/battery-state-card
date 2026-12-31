@@ -139,3 +139,111 @@ it("Device becomes offline without any update from HA", async () => {
     await card.updateComplete;
     expect(iconColor(card)).to.contain("#123456");
 });
+
+/** Silent device which becomes offline in a moment */
+const createSilent = (type: "battery-state-card" | "battery-state-entity", after: string, afterHours: number) => {
+    const { hass, add } = createHass<any>({});
+    const ids = [add("low", "10", 0), add("silent", "85", 0)];
+    Object.values(hass.hass.states).forEach(s => s.last_changed = iso(afterHours + 100));
+    hass.hass.states[ids[1]].last_updated = new Date(Date.now() - afterHours * hour + 500).toISOString();
+    const settings = { offline: { after, color: "#123456" }, secondary_info: "{last_seen}" };
+    const card = type === "battery-state-entity"
+        ? hass.addCard(type, <any>{ entity: ids[1], ...settings })
+        : hass.addCard(type, <any>{ entities: ids, sort: [{ by: "entity.computed.offline", desc: true }, "state"], ...settings });
+    return { hass, card };
+}
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+it("Card: device becomes offline and goes to the top without any update from HA", async () => {
+    const { card } = createSilent("battery-state-card", "2d", 48);
+    await card.cardUpdated;
+    await card.updateComplete;
+    expect(new CardElements(card).items.map(i => i.nameText)).to.eql(["Low", "Silent"]);
+
+    await wait(2500);
+    expect(new CardElements(card).items.map(i => i.nameText)).to.eql(["Silent", "Low"]);
+    expect(iconColor(card.shadowRoot!.querySelector("battery-state-entity"))).to.contain("#123456");
+});
+
+it("Card: device hidden until it is offline", async () => {
+    const { hass, add } = createHass<BatteryStateCard>({});
+    const id = add("silent", "85", 0);
+    Object.values(hass.hass.states).forEach(s => s.last_changed = iso(100));
+    hass.hass.states[id].last_updated = new Date(Date.now() - 48 * hour + 500).toISOString();
+    const card = hass.addCard("battery-state-card", <any>{
+        entities: [id],
+        offline: { after: "2d" },
+        filter: { exclude: [{ name: "computed.offline", value: false }] },
+    });
+    await card.cardUpdated;
+    await card.updateComplete;
+    expect(card.list.length).to.equal(0);
+
+    await wait(2500);
+    expect(card.list.length).to.equal(1);
+});
+
+["battery-state-card", "battery-state-entity"].forEach(type => it(`Device became offline when ${type} was not in the DOM`, async () => {
+    const { card } = createSilent(<any>type, "2d", 48);
+    await card.cardUpdated;
+    card.remove();
+    await wait(2000);
+    const row = () => type === "battery-state-entity" ? card : card.shadowRoot!.querySelector("battery-state-entity");
+
+    document.body.appendChild(card);
+    await wait(300);
+    expect(iconColor(row())).to.contain("#123456");
+}));
+
+it("Time longer than the browser timer limit does not cause constant updates", async () => {
+    const { card } = createSilent("battery-state-card", "60d", 24);
+    await card.cardUpdated;
+    let updates = 0;
+    const original = card.internalUpdate;
+    card.internalUpdate = function (...args: any[]) { updates++; return original.apply(this, args); };
+    const delays: number[] = [];
+    const setTimeoutOriginal = window.setTimeout;
+    window.setTimeout = <any>((f: any, ms: number) => { delays.push(ms); return setTimeoutOriginal(f, ms); });
+    card.hass = card.hass;
+    await card.cardUpdated;
+    await wait(300);
+    window.setTimeout = setTimeoutOriginal;
+    expect(updates).to.equal(1);
+    expect(delays).to.include(2 ** 31 - 1);
+});
+
+it("Card: history which comes late is shown without any update from HA", async () => {
+    const { hass, add } = createHass<BatteryStateCard>({});
+    const entityId = add("slow", "unavailable", 1);
+    hass.mockFunc("callWS", () => wait(1300).then(() => ({ [entityId]: [
+        { s: "95", lu: Date.parse(iso(3)) / 1000 },
+        { s: "unavailable", lu: Date.parse(iso(2)) / 1000 },
+    ] })));
+    const card = hass.addCard("battery-state-card", { entities: [entityId], offline: {} });
+    await card.cardUpdated;
+    await card.updateComplete;
+    expect(new CardElements(card).item(0).stateText).to.equal("Unavailable");
+
+    await wait(1500);
+    expect(new CardElements(card).item(0).stateText).to.equal("95 %");
+});
+
+it("History is requested only when it is needed", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    let requests = 0;
+    hass.mockFunc("callWS", async () => { requests++; return {}; });
+    const show = async (config: any) => {
+        requests = 0;
+        const card = hass.addCard("battery-state-entity", { entity: add("needed" + Math.random(), "85", 1), ...config });
+        await card.cardUpdated;
+        await card.updateComplete;
+        return requests > 0;
+    };
+
+    expect(await show({ offline: {} })).to.equal(false);
+    expect(await show({ secondary_info: "{attributes.last_seen}" })).to.equal(false);
+    expect(await show({ offline: { after: "2d" } })).to.equal(true);
+    expect(await show({ name: "Battery {last_seen}" })).to.equal(true);
+    expect(await show({ secondary_info: "{computed.last_seen|replace(T, )}" })).to.equal(true);
+});
