@@ -46,6 +46,11 @@ export abstract class LovelaceCard<TConfig> extends LitElement {
     private hassUpdated = false;
 
     /**
+     * Number of the latest update, used to ignore results of the obsolete ones
+     */
+    private updateRevision = 0;
+
+    /**
      * Safe update triggering function
      *
      * It happens quite often that setConfig or hassio setter are called few times
@@ -54,19 +59,28 @@ export abstract class LovelaceCard<TConfig> extends LitElement {
      */
     private triggerUpdate = throttledCall(async () => {
 
+        const revision = ++this.updateRevision;
         this.alert = undefined;
 
+        let error: unknown;
         try {
             await this.internalUpdate(this.configUpdated, this.hassUpdated);
-            this.error = undefined;
         }
         catch (e: unknown) {
-            if (typeof e === "string") {
-                this.error = { message: e, name: "" };
-            }
-            else if (e instanceof Error) {
-                this.error = e;
-            }
+            error = e;
+        }
+
+        if (revision !== this.updateRevision) {
+            // newer update is in progress (or done already), it takes care about the rest
+            return;
+        }
+
+        this.error = undefined;
+        if (typeof error === "string") {
+            this.error = { message: error, name: "" };
+        }
+        else if (error instanceof Error) {
+            this.error = error;
         }
 
         if (this.configUpdated) {

@@ -80,3 +80,44 @@ it("Offline devices can be sorted to the top", async () => {
 
     expect(new CardElements(card).items.map(i => i.nameText)).to.eql(["Off", "Low", "High"]);
 });
+
+it("Last known level from the attribute", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    const entityId = add("tracker", "unavailable", 1);
+    hass.mockFunc("callWS", async () => ({ [entityId]: [
+        { s: "home", lu: Date.parse(iso(3)) / 1000, a: { battery_level: 45 } },
+        { s: "unavailable", lu: Date.parse(iso(2)) / 1000 },
+    ] }));
+    const card = hass.addCard("battery-state-entity", { entity: entityId, offline: {} });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    expect(new EntityElements(card).stateText).to.equal("45 %");
+});
+
+it("Late history result does not overwrite newer update", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    const entityId = add("late", "unavailable", 1);
+    let respond: (value: any) => void;
+    let requested: () => void;
+    const requestSent = new Promise<void>(resolve => requested = resolve);
+    hass.mockFunc("callWS", () => new Promise(resolve => { respond = resolve; requested(); }));
+
+    const card = hass.addCard("battery-state-entity", { entity: entityId, offline: {} });
+    const updated = card.cardUpdated;
+    await requestSent;
+
+    // device is back when the history is still loading
+    const newHass: any = { ...card.hass, states: { ...card.hass!.states } };
+    const now = iso(0);
+    newHass.states[entityId] = { ...newHass.states[entityId], state: "80", last_changed: now, last_updated: now };
+    card.hass = newHass;
+    await updated;
+
+    respond!({ [entityId]: [{ s: "95", lu: Date.parse(iso(3)) / 1000 }, { s: "unavailable", lu: Date.parse(iso(2)) / 1000 }] });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await card.updateComplete;
+
+    expect(new EntityElements(card).stateText).to.equal("80 %");
+    expect(card.accessor.attributes?.device_class).to.equal("battery");
+});

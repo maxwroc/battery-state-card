@@ -99,7 +99,7 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
     async internalUpdate() {
 
-        this.accessor = new EntityDataAccessor(this.hass!, this.config.entity);
+        const accessor = this.accessor = new EntityDataAccessor(this.hass!, this.config.entity);
 
         if (!this.accessor.state) {
             this.alert = {
@@ -122,14 +122,19 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
         let lastSeen: ILastSeen | undefined;
         if (this.config.offline || this.config.secondary_info?.includes("last_seen")) {
-            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings);
+            lastSeen = await getLastSeen(this.hass!, this.config.entity, siblings, this.config.attribute);
+            if (accessor !== this.accessor) {
+                // newer update has started when we were waiting for the history
+                return;
+            }
+
             this.accessor.setComputed("last_seen", this.getLastSeenText(lastSeen));
         }
 
         const isOffline = this.isOffline(lastSeen);
         this.accessor.setComputed("offline", isOffline);
 
-        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor, isOffline ? lastSeen?.state : undefined);
+        var { state, level, unit} = getBatteryLevel(this.config, this.hass!, this.accessor, isOffline ? lastSeen : undefined);
         this.state = state;
         this.unit = unit;
         this.stateNumeric = level;

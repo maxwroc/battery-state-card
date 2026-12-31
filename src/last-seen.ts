@@ -36,18 +36,28 @@ export interface ILastSeen {
     time?: number;
 
     /**
-     * Last known (numeric) state of the entity
+     * Last known state of the entity
      */
     state?: string;
+
+    /**
+     * Last known attributes, only when the level may come from them
+     */
+    attributes?: IMap<any>;
+
+    /**
+     * Since when the entity is unavailable (when it is)
+     */
+    unavailableSince?: number;
 }
 
 interface IHistoryState {
     /** State */
     s: string;
-    /** Last changed (seconds), missing if it is the same as last updated */
-    lc?: number;
     /** Last updated (seconds) */
     lu: number;
+    /** Attributes */
+    a?: IMap<any>;
 }
 
 type HistoryResult = IMap<IHistoryState[]>;
@@ -91,7 +101,7 @@ export const processHistory = (history: IHistoryState[] | undefined, windowStart
     let unavailableSince: number | undefined;
 
     (history || []).forEach(entry => {
-        const time = Math.round((entry.lc || entry.lu) * 1000);
+        const time = Math.round(entry.lu * 1000);
 
         if (isUnavailable(entry.s)) {
             unavailableSince = unavailableSince ?? time;
@@ -107,19 +117,37 @@ export const processHistory = (history: IHistoryState[] | undefined, windowStart
             result.time = time;
         }
 
-        if (isNumber(entry.s)) {
-            result.state = entry.s;
-        }
-
-        lastState = entry.s;
+        result.state = lastState = entry.s;
         unavailableSince = undefined;
     });
+
+    if (unavailableSince !== undefined) {
+        result.unavailableSince = unavailableSince;
+    }
 
     return result;
 }
 
 const max = (a: number | undefined, b: number | undefined) =>
     a === undefined ? b : b === undefined ? a : Math.max(a, b);
+
+/**
+ * Gets attributes which entity had just before it became unavailable
+ */
+const fetchLastAttributes = async (hass: HomeAssistantExt, entityId: string, unavailableSince: number): Promise<IMap<any> | undefined> => {
+    // state at the beginning of the requested period is always returned, so a very short one is enough
+    const history = await hass.callWS<HistoryResult>({
+        type: "history/history_during_period",
+        start_time: new Date(unavailableSince - 1000).toISOString(),
+        end_time: new Date(unavailableSince).toISOString(),
+        entity_ids: [entityId],
+        minimal_response: false,
+        no_attributes: false,
+        significant_changes_only: false,
+    });
+
+    return (history[entityId] || []).filter(entry => !isUnavailable(entry.s)).pop()?.a;
+}
 
 const fetchHistory = async (hass: HomeAssistantExt, entityIds: string[], days: number): Promise<[HistoryResult, number]> => {
     const now = Date.now();
@@ -155,6 +183,8 @@ const processQueue = async () => {
             pending.forEach(p => {
                 const own = processHistory(history[p.entityId], start);
                 p.result.state = own.state ?? p.result.state;
+                // the first (shorter) period may start when it was unavailable already
+                p.result.unavailableSince = own.unavailableSince;
                 p.result.time = p.deviceEntities
                     .map(id => processHistory(history[id], start).time)
                     .reduce(max, own.time);
@@ -189,20 +219,31 @@ const queueLookup = (hass: HomeAssistantExt, entityId: string, deviceEntities: s
  */
 const lookups = new Map<string, { lastChanged: string, result: Promise<ILastSeen | undefined> }>();
 
-const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[]): Promise<ILastSeen | undefined> => {
-    const lastChanged = hass.states[entityId].last_changed;
-    const cached = lookups.get(entityId);
+const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[], attribute?: string): Promise<ILastSeen | undefined> => {
+    const { last_changed: lastChanged, state } = hass.states[entityId];
+    // result depends on all of these, and they may be different for every card
+    const key = JSON.stringify([entityId, attribute, [...deviceEntities].sort()]);
+    const cached = lookups.get(key);
     if (cached?.lastChanged === lastChanged) {
         return cached.result;
     }
 
-    const result = queueLookup(hass, entityId, deviceEntities).catch(e => {
+    const addAttributes = async (lastSeen: ILastSeen): Promise<ILastSeen> => {
+        // unavailable entities don't have them, and the level can be there when it is not in the state
+        if (isUnavailable(state) && lastSeen.unavailableSince && (attribute || (lastSeen.state && !isNumber(lastSeen.state)))) {
+            return { ...lastSeen, attributes: await fetchLastAttributes(hass, entityId, lastSeen.unavailableSince) };
+        }
+
+        return lastSeen;
+    };
+
+    const result = queueLookup(hass, entityId, deviceEntities).then(addAttributes).catch(e => {
         log(`Could not get history: ${e?.message || e}`);
-        setTimeout(() => lookups.delete(entityId), retryDelay);
+        setTimeout(() => lookups.delete(key), retryDelay);
         return undefined;
     });
 
-    lookups.set(entityId, { lastChanged, result });
+    lookups.set(key, { lastChanged, result });
 
     return result;
 }
@@ -218,9 +259,10 @@ const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities:
  * @param hass HomeAssistant object
  * @param entityId Battery entity
  * @param siblings Other entities of the same device
+ * @param attribute Attribute with the battery level (if configured)
  * @returns Undefined when the data is not available (yet)
  */
-export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[]): Promise<ILastSeen | undefined> => {
+export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, siblings: ISiblingEntity[], attribute?: string): Promise<ILastSeen | undefined> => {
     const platform = hass.entities?.[entityId]?.platform;
     const deviceEntities = siblings
         .map(s => s.entity_id)
@@ -241,9 +283,9 @@ export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, sibl
     }
 
     const fromHistory = await Promise.race([
-        lookupHistory(hass, entityId, deviceEntities),
+        lookupHistory(hass, entityId, deviceEntities, attribute),
         new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), lookupTimeout)),
     ]);
 
-    return fromHistory && { time: max(liveTime, fromHistory.time), state: fromHistory.state };
+    return fromHistory && { ...fromHistory, time: max(liveTime, fromHistory.time) };
 }

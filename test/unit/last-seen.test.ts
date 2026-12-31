@@ -8,7 +8,7 @@ const now = Date.now();
 const start = now - 40 * minute;
 
 const iso = (time: number) => new Date(time).toISOString();
-const row = (state: string, time: number) => ({ s: state, lu: time / 1000 });
+const row = (state: string, time: number, a?: IMap<any>) => ({ s: state, lu: time / 1000, a });
 
 let id = 0;
 
@@ -44,7 +44,10 @@ const createHass = (battery: [string, number], temperature: [string, number], hi
         },
     };
 
-    return { requests, get: () => getLastSeen(hass, `${prefix}_battery`, [{ entity_id: `${prefix}_temperature` }]) };
+    return {
+        requests,
+        get: (attribute?: string, siblings = [{ entity_id: `${prefix}_temperature` }]) => getLastSeen(hass, `${prefix}_battery`, siblings, attribute),
+    };
 }
 
 const restored = start + 10 * 1000;
@@ -98,7 +101,43 @@ describe("Last seen", () => {
         const { get } = createHass(["unavailable", now - 10 * minute], ["unavailable", now - 10 * minute], {
             "sensor.battery": [row("98", now - 9 * hour), row("95", now - 3 * hour), row("unavailable", now - 2 * hour)],
         });
-        expect(await get()).toEqual({ time: now - 3 * hour, state: "95" });
+        expect(await get()).toMatchObject({ time: now - 3 * hour, state: "95" });
+    });
+
+    test.each(["45%", "ok"])("unavailable: last known non-numeric state (%s)", async state => {
+        const { get } = createHass(["unavailable", restored], ["unavailable", restored], {
+            "sensor.battery": [row(state, now - 3 * hour), row("unavailable", now - 2 * hour)],
+        });
+        expect(await get()).toMatchObject({ time: now - 3 * hour, state });
+    });
+
+    test("unavailable: last known attributes", async () => {
+        const { get, requests } = createHass(["unavailable", restored], ["unavailable", restored], {
+            "sensor.battery": [row("home", now - 3 * hour, { battery_level: 45 }), row("unavailable", now - 2 * hour)],
+        });
+        expect((await get())?.attributes).toEqual({ battery_level: 45 });
+        // separate request, only for the battery entity
+        expect(requests.length).toBe(2);
+        expect(requests[1]).toMatchObject({ no_attributes: false, end_time: iso(now - 2 * hour) });
+        expect(requests[1].entity_ids.length).toBe(1);
+    });
+
+    test("unavailable: attributes are not requested when level is in the state", async () => {
+        const { get, requests } = createHass(["unavailable", restored], ["unavailable", restored], {
+            "sensor.battery": [row("95", now - 3 * hour, { other: 45 }), row("unavailable", now - 2 * hour)],
+        });
+        await get();
+        expect(requests.length).toBe(1);
+        expect((await get("other"))?.attributes).toEqual({ other: 45 });
+    });
+
+    test("result is not shared between lookups with different siblings", async () => {
+        const { get } = createHass(["85", restored], ["20", restored], {
+            "sensor.battery": [row("85", now - 5 * hour)],
+            "sensor.temperature": [row("20", now - 2 * hour)],
+        });
+        expect((await get(undefined, []))?.time).toBe(now - 5 * hour);
+        expect((await get())?.time).toBe(now - 2 * hour);
     });
 
     test("failed history request", async () => {
