@@ -168,3 +168,15 @@ it("Default entity icon - custom icon takes precedence", async () => {
     // Custom icon should take precedence
     expect(entity.iconName).to.equal("mdi:custom-icon");
 });
+it("Icon color for unavailable entity", async () => {
+    const hass = new HomeAssistantMock<BatteryStateEntity>();
+    const sensor = hass.addEntity("Motion sensor battery level", "unavailable");
+    const cardElem = hass.addCard("battery-state-entity", {
+        entity: sensor.entity_id,
+        colors: { steps: [{ value: "unavailable", color: "blue" }, { value: 100, color: "green" }] },
+    });
+
+    await cardElem.cardUpdated;
+
+    expect(cardElem.shadowRoot!.querySelector<HTMLElement>("ha-icon")!.style.color).to.equal("blue");
+});

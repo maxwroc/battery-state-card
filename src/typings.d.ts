@@ -5,9 +5,9 @@ declare module "*.css";
  */
  interface IColorSteps {
     /**
-     * Value/threshold below which color should be applied
+     * Value/threshold below which color should be applied, entity state (e.g. "unavailable") or age (e.g. "5d")
      */
-    value?: number;
+    value?: number | string;
 
     /**
      * Color to be applied when value is below the threshold
@@ -31,6 +31,16 @@ interface IColorSettings {
      * Whether the values are not percentages
      */
     non_percent_values?: boolean;
+}
+
+/**
+ * Text (KString) with the color depending on the age of the time shown in it
+ */
+interface IColorText extends Partial<Pick<IColorSettings, "steps" | "gradient">> {
+    /**
+     * Text to be shown, can contain keywords
+     */
+    text: string;
 }
 
 /**
@@ -257,7 +267,7 @@ interface IBatteryEntityConfig {
     /**
      * What to display as secondary info
      */
-    secondary_info?: string;
+    secondary_info?: string | IColorText;
 
     /**
      * How to detect and show devices which are offline

@@ -6,7 +6,7 @@ import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
 import entityStyles from "./battery-state-entity.css";
 import { handleAction } from "../handle-action";
-import { getColorForBatteryLevel } from "../colors";
+import { getColorForBatteryLevel, getColorForState, getColorForText, hasColorSteps } from "../colors";
 import { getSecondaryInfo } from "../entity-fields/get-secondary-info";
 import { getChargingState } from "../entity-fields/charging-state";
 import { getBatteryLevel } from "../entity-fields/battery-level";
@@ -28,6 +28,11 @@ const defaultOfflineColor = "var(--state-unavailable-color, #9e9e9e)";
 const lastSeenKeyword = /\{(computed\.)?last_seen[|}]/;
 
 /**
+ * How often colors based on the age are refreshed (the same as relative time in HA)
+ */
+const colorRefreshInterval = 60 * 1000;
+
+/**
  * Battery entity element
  */
 export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
@@ -43,6 +48,17 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
      */
     @property({ attribute: false })
     public secondaryInfo: string;
+
+    /**
+     * Secondary information color
+     */
+    @property({ attribute: false })
+    public secondaryInfoColor: string | undefined;
+
+    /**
+     * Timer refreshing the secondary information color
+     */
+    private colorRefreshTimer: number | undefined;
 
     /**
      * Entity state / battery level
@@ -164,23 +180,27 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
 
         this.name = getName(this.config, this.accessor);
         this.secondaryInfo = getSecondaryInfo(this.config, this.accessor);
+        this.updateSecondaryInfoColor();
         this.icon = getIcon(this.config, level, isCharging, this.accessor);
         this.iconColor = isOffline
-            ? this.config.offline?.color || defaultOfflineColor
-            : getColorForBatteryLevel(this.config, level, isCharging);
+            ? this.config.offline?.color || getColorForState(this.config, this.accessor.state.state) || defaultOfflineColor
+            : getColorForBatteryLevel(this.config, level, isCharging, this.accessor.state.state);
         this.dynamicStyles = this.config.style || "";
+        this.setupColorRefresh();
     }
 
     connectedCallback() {
         super.connectedCallback();
         // enable action if configured
         this.setupAction(true);
+        this.setupColorRefresh();
     }
 
     disconnectedCallback() {
         super.disconnectedCallback();
         // disabling action if exists
         this.setupAction(false);
+        this.setupColorRefresh();
     }
 
     internalRender() {
@@ -202,6 +222,26 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         }
 
         this.isHidden = false;
+    }
+
+    /**
+     * Starts or stops refreshing of the color which depends on the age, as it changes also without any update from HA
+     */
+    private setupColorRefresh() {
+        const isNeeded = this.isConnected && hasColorSteps(this.config?.secondary_info);
+
+        if (isNeeded && this.colorRefreshTimer === undefined) {
+            this.updateSecondaryInfoColor();
+            this.colorRefreshTimer = window.setInterval(() => this.updateSecondaryInfoColor(), colorRefreshInterval);
+        }
+        else if (!isNeeded && this.colorRefreshTimer !== undefined) {
+            window.clearInterval(this.colorRefreshTimer);
+            this.colorRefreshTimer = undefined;
+        }
+    }
+
+    private updateSecondaryInfoColor() {
+        this.secondaryInfoColor = getColorForText(this.config.secondary_info, this.secondaryInfo);
     }
 
     /**

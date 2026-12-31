@@ -126,7 +126,7 @@ These options can be specified both per-entity and at the top level (affecting a
 | tap_action | [TapAction](#tap-action) | more-info | v1.1.0 | Action that will be performed when this entity is tapped.
 | state_map | list([Convert](#convert))|  | v1.1.0 | Collection of value mappings. It is useful if your sensor doesn't produce numeric values. ([example](#non-numeric-state-values))
 | charging_state | [ChargingState](#charging-state-object) |  | v1.1.0 | Configuration for charging indication. ([example](#charging-state-indicators))
-| secondary_info | [KString](#keyword-string-kstring) |  | v3.0.0 | Secondary info text. It can be a custom text with keywords (dynamic values) ([example](#secondary-info))
+| secondary_info | [KString](#keyword-string-kstring) \| [ColorText](#color-text) |  | v3.0.0 | Secondary info text. It can be a custom text with keywords (dynamic values). Since vNext also with a color based on the age of the time shown there ([example](#secondary-info))
 | round | number |  | v2.1.0 | Rounds the value to number of fractional digits
 | unit | string | `"%"` | v2.1.0 | Override for unit displayed next to the state/level value ([example](#other-use-cases))
 | value_override | [KString](#keyword-string-kstring) |  | v3.0.0 | Allows to override the battery level value. The processed override can be converted with `state_map`. The `multiplier` and `round` settings are ignored
@@ -229,8 +229,20 @@ Note: enabling `gradient` requires at least two colors/steps and all provided co
 
 | Name | Type | Default | Since | Description |
 |:-----|:-----|:-----|:-----|:-----|
-| value | number | **(required)** | v0.9.0 | Threshold value
+| value | number \| string | **(required)** | v0.9.0 | Threshold value. Since vNext it can also be an entity state, e.g. `unavailable` ([example](#colors-for-states))
 | color | string | `inherit` | v0.9.0 | CSS color which will be used for levels below or equal the value field. If not specified the default one is used (default icon/text color for current HA theme)
+
+#### Color text
+
+Text with a color which depends on how old the time shown in it is.
+
+| Name | Type | Default | Since | Description |
+|:-----|:-----|:-----|:-----|:-----|
+| text | [KString](#keyword-string-kstring) | **(required)** | vNext | Text to show
+| steps | list([ColorStep](#color-step) \| string) |  | vNext | Color steps where values are ages, e.g. `30m`, `12h`, `5d`, `2w`
+| gradient | boolean | `false` | vNext | Whether to enable smooth color transition between steps
+
+Note: when the text contains more than one relative time (e.g. `"{last_changed|reltime()} / {last_updated|reltime()}"`) the first one determines the color.
 
 #### Default colors
 | Value | Color | Description |
@@ -652,6 +664,28 @@ entities:
     name: "Bedroom temp. sensor"
 ```
 
+#### Colors for states
+
+Steps can have an entity state (as seen in HA developer tools) instead of the level. Level steps, or the default ones, are used for the rest.
+
+```yaml
+type: "custom:battery-state-card"
+title: "Color for unavailable batteries"
+colors:
+  steps:
+    - value: unavailable
+      color: "var(--state-unavailable-color)"
+    - value: unknown
+      color: "#7e57c2"
+    - value: 20
+      color: "red"
+    - value: 100
+      color: "green"
+entities:
+  - sensor.bedroom_motion_battery_level
+  - sensor.bathroom_motion_battery_level
+```
+
 #### Disabling colors
 
 When you put empty array in `steps` property you can disable colors.
@@ -997,6 +1031,23 @@ entities:
     secondary_info: "Motorola" # Static text
 ```
 
+Color of the text can depend on how old the time shown there is ([ColorText](#color-text)). Steps work the same way as for the [battery levels](#custom-colors): you can add as many as you need (from the shortest to the longest age), the last color is used for everything older, `inherit` keeps the default text color and `gradient: true` gives a smooth transition (hex colors, age in every step).
+
+```yaml
+type: "custom:battery-state-card"
+secondary_info:
+  text: "{last_updated}"
+  steps:
+    - value: 5d
+      color: inherit
+    - value: 10d
+      color: orange
+    - color: red # everything older
+entities:
+  - sensor.bedroom_motion_battery_level
+  - sensor.bathroom_motion_battery_level
+```
+
 ### Last seen and offline devices
 
 Home Assistant resets `last_changed` and `last_updated` of all entities when it starts. On top of that some integrations (e.g. mobile app, Bluetooth sensors) restore old values, so a device which has been off for days looks like it has just reported.
@@ -1020,7 +1071,7 @@ entities:
       color: "#9e9e9e"
 ```
 
-Offline devices are shown with their last known level.
+Offline devices are shown with their last known level. Without the `color` setting unavailable entities get the [color of their state](#colors-for-states), if there is one, and all the others are grey.
 
 Note: Home Assistant tells the card about changed values only. When all the values of a device can stay the same for a longer time, use a long enough `after` or don't use it at all, otherwise a working device may be shown as offline.
 

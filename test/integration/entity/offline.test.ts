@@ -247,3 +247,31 @@ it("History is requested only when it is needed", async () => {
     expect(await show({ name: "Battery {last_seen}" })).to.equal(true);
     expect(await show({ secondary_info: "{computed.last_seen|replace(T, )}" })).to.equal(true);
 });
+
+it("Color of offline device: offline settings, then state color, then the default one", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    const colors = { steps: [{ value: "unavailable", color: "#0000ff" }, { value: 100, color: "#00ff00" }] };
+    const show = async (config: any) => {
+        const card = hass.addCard("battery-state-entity", { entity: add("color" + Math.random(), "unavailable", 1), ...config });
+        await card.cardUpdated;
+        await card.updateComplete;
+        return iconColor(card);
+    };
+
+    expect(await show({ colors, offline: { color: "#123456" } })).to.contain("#123456");
+    expect(await show({ colors, offline: {} })).to.contain("#0000ff");
+    expect(await show({ colors })).to.contain("#0000ff");
+    expect(await show({ offline: {} })).to.contain("--state-unavailable-color");
+});
+
+it("Text with {last_seen} is colored by the real time", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({ "sensor.tablet": [["85", 60]] });
+    const card = hass.addCard("battery-state-entity", {
+        entity: add("tablet", "85", 1),
+        secondary_info: { text: "{last_seen}", steps: [{ value: "2d", color: "green" }, { color: "red" }] },
+    });
+    await card.cardUpdated;
+    await card.updateComplete;
+
+    expect((<HTMLElement>new EntityElements(card).secondaryInfo).style.color).to.equal("red");
+});

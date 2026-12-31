@@ -9,10 +9,12 @@ import { EntityDataAccessor } from "../entity-data-accessor";
  * @returns Secondary info text
  */
 export const getSecondaryInfo = (config: IBatteryEntityConfig, accessor: EntityDataAccessor | undefined): string => {
-    if (config.secondary_info) {
+    const { secondary_info } = config;
+    const text = typeof secondary_info === "object" ? secondary_info?.text : secondary_info;
+    if (text) {
         const processor = new RichStringProcessor(accessor);
 
-        let result = processor.process(config.secondary_info);
+        let result = processor.process(text);
 
         // we convert to Date in the next step where number conversion to date is valid too
         // although in such cases we want to return the number - not a date
