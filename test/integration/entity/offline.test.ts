@@ -121,3 +121,21 @@ it("Late history result does not overwrite newer update", async () => {
     expect(new EntityElements(card).stateText).to.equal("80 %");
     expect(card.accessor.attributes?.device_class).to.equal("battery");
 });
+
+it("Device becomes offline without any update from HA", async () => {
+    const { hass, add } = createHass<BatteryStateEntity>({});
+    const entityId = add("silent", "85", 0);
+    // 2 days will pass in 0.5 s, the card checks it 1 s later
+    const seen = new Date(Date.now() - 48 * hour + 500).toISOString();
+    const card = hass.addCard("battery-state-entity", { entity: entityId, offline: { after: "2d", color: "#123456" } });
+    const states = card.hass!.states;
+    Object.keys(states).forEach(id => states[id].last_changed = iso(100));
+    states[entityId].last_updated = seen;
+    await card.cardUpdated;
+    await card.updateComplete;
+    expect(iconColor(card)).to.not.contain("#123456");
+
+    await card.cardUpdated;
+    await card.updateComplete;
+    expect(iconColor(card)).to.contain("#123456");
+});

@@ -215,16 +215,21 @@ const queueLookup = (hass: HomeAssistantExt, entityId: string, deviceEntities: s
     });
 
 /**
- * Lookup results. Entity gets a new "last_changed" with every HA restart so the entries are valid until then.
+ * Lookup results. Entity gets a new "last_changed" with every HA restart, and when it becomes unavailable, so the
+ * entries are valid until then.
  */
-const lookups = new Map<string, { lastChanged: string, result: Promise<ILastSeen | undefined> }>();
+const lookups = new Map<string, { validity: string, result: Promise<ILastSeen | undefined> }>();
 
 const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities: string[], attribute?: string): Promise<ILastSeen | undefined> => {
-    const { last_changed: lastChanged, state } = hass.states[entityId];
+    const state = hass.states[entityId].state;
+    // other entities matter only when they are unavailable, otherwise their time is known without the history
+    const validity = [entityId, ...deviceEntities.filter(id => isUnavailable(hass.states[id].state))]
+        .map(id => hass.states[id].last_changed)
+        .join();
     // result depends on all of these, and they may be different for every card
     const key = JSON.stringify([entityId, attribute, [...deviceEntities].sort()]);
     const cached = lookups.get(key);
-    if (cached?.lastChanged === lastChanged) {
+    if (cached?.validity === validity) {
         return cached.result;
     }
 
@@ -237,15 +242,19 @@ const lookupHistory = (hass: HomeAssistantExt, entityId: string, deviceEntities:
         return lastSeen;
     };
 
-    const result = queueLookup(hass, entityId, deviceEntities).then(addAttributes).catch(e => {
+    const response = queueLookup(hass, entityId, deviceEntities).then(addAttributes).catch(e => {
         log(`Could not get history: ${e?.message || e}`);
         setTimeout(() => lookups.delete(key), retryDelay);
         return undefined;
     });
 
-    lookups.set(key, { lastChanged, result });
+    // time limit is common for all the updates waiting for the same lookup, so new ones don't postpone rendering
+    const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), lookupTimeout));
+    const lookup = { validity, result: Promise.race([response, timeout]) };
+    response.then(() => lookup.result = response);
+    lookups.set(key, lookup);
 
-    return result;
+    return lookup.result;
 }
 
 /**
@@ -282,10 +291,7 @@ export const getLastSeen = async (hass: HomeAssistantExt, entityId: string, sibl
         return { time: liveTime, state };
     }
 
-    const fromHistory = await Promise.race([
-        lookupHistory(hass, entityId, deviceEntities, attribute),
-        new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), lookupTimeout)),
-    ]);
+    const fromHistory = await lookupHistory(hass, entityId, deviceEntities, attribute);
 
     return fromHistory && { ...fromHistory, time: max(liveTime, fromHistory.time) };
 }

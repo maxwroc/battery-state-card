@@ -15,7 +15,7 @@ let id = 0;
 /**
  * Creates hass with battery and temperature sensor on the same device. HA was started 40 minutes ago.
  */
-const createHass = (battery: [string, number], temperature: [string, number], history: IMap<{ s: string, lu: number }[]>, temperaturePlatform = "ble") => {
+const createHass = (battery: [string, number], temperature: [string, number], history: IMap<{ s: string, lu: number }[]>, temperaturePlatform = "ble", respond?: () => Promise<any>) => {
     const prefix = `sensor.device_${++id}`;
     const requests: any[] = [];
     const state = (entityId: string, [value, time]: [string, number]) =>
@@ -33,6 +33,9 @@ const createHass = (battery: [string, number], temperature: [string, number], hi
         },
         callWS: async (msg: any) => {
             requests.push(msg);
+            if (respond) {
+                return respond();
+            }
             const from = Date.parse(msg.start_time);
             const result: any = {};
             msg.entity_ids.forEach((entityId: string) => {
@@ -46,6 +49,7 @@ const createHass = (battery: [string, number], temperature: [string, number], hi
 
     return {
         requests,
+        setTemperature: (value: [string, number]) => hass.states = <any>{ ...hass.states, [`${prefix}_temperature`]: state(`${prefix}_temperature`, value) },
         get: (attribute?: string, siblings = [{ entity_id: `${prefix}_temperature` }]) => getLastSeen(hass, `${prefix}_battery`, siblings, attribute),
     };
 }
@@ -138,6 +142,36 @@ describe("Last seen", () => {
         });
         expect((await get(undefined, []))?.time).toBe(now - 5 * hour);
         expect((await get())?.time).toBe(now - 2 * hour);
+    });
+
+    test("other entity reported after the lookup and became unavailable", async () => {
+        const history = {
+            "sensor.battery": [row("85", now - 5 * hour)],
+            "sensor.temperature": [row("20", now - 4 * hour)],
+        };
+        const { get, setTemperature, requests } = createHass(["85", restored], ["20", restored], history);
+        expect((await get())?.time).toBe(now - 4 * hour);
+
+        setTemperature(["21", now - 10 * minute]);
+        history["sensor.temperature"].push(row("21", now - 10 * minute), row("unavailable", now - minute));
+        expect((await get())?.time).toBe(Date.parse(iso(now - 10 * minute)));
+        expect(requests.length).toBe(1);
+
+        setTemperature(["unavailable", now - minute]);
+        expect((await get())?.time).toBe(now - 10 * minute);
+        expect(requests.length).toBe(2);
+    });
+
+    test("slow history: time limit is common for all the updates", async () => {
+        const hass = createHass(["85", restored], ["20", restored], {}, "ble", () => new Promise(() => {}));
+        const first = hass.get();
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const secondStart = Date.now();
+        expect(await hass.get()).toBeUndefined();
+        expect(await first).toBeUndefined();
+        expect(Date.now() - secondStart).toBeLessThan(1000);
+        expect(await hass.get()).toBeUndefined();
+        expect(Date.now() - secondStart).toBeLessThan(1000);
     });
 
     test("failed history request", async () => {

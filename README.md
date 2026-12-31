@@ -1020,7 +1020,11 @@ entities:
       color: "#9e9e9e"
 ```
 
-Offline devices are shown with their last known level. Note: there is no last report time for entities excluded from the recorder, and for devices silent for longer than the recorder keeps the history.
+Offline devices are shown with their last known level.
+
+Note: Home Assistant tells the card about changed values only. When all the values of a device can stay the same for a longer time, use a long enough `after` or don't use it at all, otherwise a working device may be shown as offline.
+
+Note: there is no last report time for entities excluded from the recorder, and for devices silent for longer than the recorder keeps the history.
 
 ### Tap actions
 

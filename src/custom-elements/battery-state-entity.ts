@@ -1,6 +1,6 @@
 import { css } from "lit";
 import { property } from "lit/decorators.js"
-import { parseRelativeTime, safeGetConfigObject } from "../utils";
+import { log, parseRelativeTime, safeGetConfigObject } from "../utils";
 import { batteryHtml, debugOutput } from "./battery-state-entity.views";
 import { LovelaceCard } from "./lovelace-card";
 import sharedStyles from "./shared.css"
@@ -21,6 +21,11 @@ import { getLastSeen, ILastSeen, isUnavailable } from "../last-seen";
  * Default icon color for offline devices
  */
 const defaultOfflineColor = "var(--state-unavailable-color, #9e9e9e)";
+
+/**
+ * Longer delays are not supported by browsers
+ */
+const maxTimerDelay = 2 ** 31 - 1001;
 
 /**
  * Battery entity element
@@ -84,6 +89,11 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
      * Lazy-resolving data accessor for entity data
      */
     public accessor!: EntityDataAccessor;
+
+    /**
+     * Timer for the moment when device becomes offline
+     */
+    private offlineCheckTimer: number | undefined;
 
     /**
      * Numeric representation of the state
@@ -175,6 +185,7 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
         super.disconnectedCallback();
         // disabling action if exists
         this.setupAction(false);
+        this.setupOfflineCheck();
     }
 
     internalRender() {
@@ -223,12 +234,36 @@ export class BatteryStateEntity extends LovelaceCard<IBatteryEntityConfig> {
             return true;
         }
 
-        const after = parseRelativeTime(String(this.config.offline.after));
-        if (after === undefined || !lastSeen) {
+        if (this.config.offline.after === undefined) {
             return false;
         }
 
-        return lastSeen.time === undefined || Date.now() - lastSeen.time > after;
+        const after = parseRelativeTime(String(this.config.offline.after));
+        if (after === undefined) {
+            log(`Invalid value of offline.after, expected e.g. "12h" or "2d": ${this.config.offline.after}`);
+            return false;
+        }
+
+        if (!lastSeen) {
+            return false;
+        }
+
+        const silentFor = lastSeen.time === undefined ? Infinity : Date.now() - lastSeen.time;
+        this.setupOfflineCheck(after - silentFor);
+
+        return silentFor > after;
+    }
+
+    /**
+     * Schedules an update for the moment when device should become offline, as there may be no update from HA then
+     * @param delay Time left, nothing is scheduled when it has passed already
+     */
+    private setupOfflineCheck(delay?: number) {
+        window.clearTimeout(this.offlineCheckTimer);
+
+        if (delay !== undefined && delay >= 0 && delay < maxTimerDelay && this.isConnected) {
+            this.offlineCheckTimer = window.setTimeout(() => this.hass = this.hass, delay + 1000);
+        }
     }
 
     /**
