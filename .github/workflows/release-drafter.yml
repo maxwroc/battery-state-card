@@ -71,7 +71,7 @@ jobs:
 
       - name: Resolve version (dry run)
         id: resolve_version
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           config-name: ${{ (github.event.inputs.branch || github.ref_name) == 'vNext' && 'release-config-beta-vnext.yml' || 'release-config-beta-master.yml' }}
           commitish: ${{ github.event.inputs.branch || github.ref_name }}
@@ -91,7 +91,7 @@ jobs:
 
       - name: Create beta release draft
         id: create_release
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           config-name: ${{ (github.event.inputs.branch || github.ref_name) == 'vNext' && 'release-config-beta-vnext.yml' || 'release-config-beta-master.yml' }}
           commitish: ${{ github.event.inputs.branch || github.ref_name }}
@@ -125,7 +125,7 @@ jobs:
 
       - name: Resolve version (dry run)
         id: resolve_version
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           config-name: release-config.yml
           commitish: ${{ github.event.inputs.branch }}
@@ -145,7 +145,7 @@ jobs:
 
       - name: Create stable release draft
         id: create_release
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           config-name: release-config.yml
           commitish: ${{ github.event.inputs.branch }}
